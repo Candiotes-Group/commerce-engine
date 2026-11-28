@@ -96,7 +96,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         continue;
       }
 
-      await saveMessage(conversation.id, 'customer', text, msg.id);
+      // false = Meta redelivered a message we already handled; don't reply twice.
+      const isNew = await saveMessage(conversation.id, 'customer', text, msg.id);
+      if (!isNew) continue;
 
       if (conversation.status === 'human') {
         // A human has already taken this conversation over — stay silent.
