@@ -68,7 +68,25 @@ create index if not exists idx_messages_conversation on messages (conversation_i
 create index if not exists idx_conversations_client_phone on conversations (client_id, customer_phone);
 create index if not exists idx_orders_client_shopify_id on orders (client_id, shopify_order_id);
 
--- Row Level Security is left OFF here deliberately: this schema is only ever
--- read/written through the Supabase service-role key from the server-side
--- webhook code, never from a browser, so RLS policies would add nothing.
--- If that ever changes, turn RLS on before exposing anon/public access.
+-- A given Meta message id can only be stored once. Meta redelivers webhooks
+-- it thinks failed, and this lets the webhook detect a redelivery and skip it
+-- instead of replying twice. Partial: bot/human rows have no Meta id.
+create unique index if not exists uniq_messages_meta_message_id
+  on messages (meta_message_id) where meta_message_id is not null;
+
+-- Row Level Security ON, with no policies: the anon and authenticated roles
+-- get nothing. Every read/write goes through the server-side service-role key,
+-- which bypasses RLS. `clients` holds access tokens and app secrets, so it
+-- must never be reachable with the public anon key.
+alter table clients enable row level security;
+alter table conversations enable row level security;
+alter table messages enable row level security;
+alter table orders enable row level security;
+
+-- Make sure the service role can use the tables (without this the API returns
+-- 42501 "permission denied for table ...").
+grant usage on schema public to service_role;
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
+alter default privileges in schema public grant all on tables to service_role;
+alter default privileges in schema public grant all on sequences to service_role;

@@ -52,6 +52,7 @@ lib/                                 - shared code every webhook calls into
 supabase/schema.sql                  - run once in the Supabase SQL editor
 supabase/add-tracking-columns.sql    - run once, adds the columns the track button needs
 supabase/onboard-client.example.sql  - copy, fill in, run per new client
+supabase/harden-existing-db.sql      - one-off: RLS, grants and dedup index for a DB built from the old schema.sql
 ```
 
 ## One-time setup

@@ -57,12 +57,17 @@ export async function getRecentMessages(
   return (data || []).reverse() as Array<{ role: MessageRole; content: string }>;
 }
 
+/**
+ * Returns false when this Meta message id was already stored — i.e. Meta
+ * redelivered a webhook we already handled — so the caller can skip it
+ * rather than reply a second time.
+ */
 export async function saveMessage(
   conversationId: string,
   role: MessageRole,
   content: string,
   metaMessageId?: string
-): Promise<void> {
+): Promise<boolean> {
   const supabase = getSupabase();
   const { error } = await supabase.from('messages').insert({
     conversation_id: conversationId,
@@ -70,12 +75,16 @@ export async function saveMessage(
     content,
     meta_message_id: metaMessageId || null,
   });
-  if (error) throw error;
+  if (error) {
+    if (error.code === '23505') return false; // unique violation: duplicate delivery
+    throw error;
+  }
 
   await supabase
     .from('conversations')
     .update({ last_message_at: new Date().toISOString() })
     .eq('id', conversationId);
+  return true;
 }
 
 /** Flips a conversation to human-handled — the bot stops auto-replying. */
