@@ -81,8 +81,11 @@ login does **not** affect it.
    characters). Optional `META_GRAPH_VERSION` (defaults to `v26.0`).
    Redeploy.
 3. Supabase Vault: `social_base_url` (the Vercel production URL) and
-   `social_cron_secret` (same value as in Vercel). Then run the scheduling
-   part of the SQL file.
+   `social_cron_secret` (same value as in Vercel). If Vercel Authentication
+   protects production, also add a Protection Bypass for Automation secret
+   (Vercel > Settings > Deployment Protection) and store it as
+   `vercel_bypass_secret`; without it every call gets Vercel's 401 login
+   page. Then run the scheduling part of the SQL file.
 4. Onboard the client's accounts with
    `supabase/onboard-social-account.example.sql`, then
    `select social_call('/api/social/health');` and check `social_status`.
