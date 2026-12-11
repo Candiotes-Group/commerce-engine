@@ -86,6 +86,9 @@ from social_accounts a where a.active;
 -- Settings > Vault, or the SQL below with real values, NOT committed):
 --   select vault.create_secret('https://<vercel-url>', 'social_base_url');
 --   select vault.create_secret('<same value as SOCIAL_CRON_SECRET in Vercel>', 'social_cron_secret');
+-- If Vercel Deployment Protection (Vercel Authentication) covers production,
+-- also create a Protection Bypass for Automation secret in Vercel and store it:
+--   select vault.create_secret('<bypass secret>', 'vercel_bypass_secret');
 -- ---------------------------------------------------------------------------
 create extension if not exists pg_cron;
 create extension if not exists pg_net;
@@ -96,7 +99,8 @@ language sql security definer set search_path = public, extensions, vault as $$
     url := (select decrypted_secret from vault.decrypted_secrets where name = 'social_base_url') || path,
     headers := jsonb_build_object(
       'Content-Type', 'application/json',
-      'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'social_cron_secret')),
+      'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'social_cron_secret'),
+      'x-vercel-protection-bypass', coalesce((select decrypted_secret from vault.decrypted_secrets where name = 'vercel_bypass_secret'), '')),
     body := '{}'::jsonb,
     timeout_milliseconds := 60000);
 $$;
