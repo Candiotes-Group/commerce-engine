@@ -2,6 +2,7 @@ import { getSupabase } from '../supabase';
 import { GraphError, GraphUnknownOutcome } from './graph';
 import * as ig from './instagram';
 import * as fb from './facebook';
+import * as linkedin from '../linkedin/posts';
 import type { SocialAccount, SocialPost } from './types';
 
 /**
@@ -105,9 +106,9 @@ async function runPublish(acct: SocialAccount, post: SocialPost, timeLeft: () =>
   const from = post.status; // 'scheduled' or 'processing'
   if (!(await claim(post.id, from, 'publishing'))) return { outcome: 'skipped_claimed_elsewhere' };
 
-  if (acct.platform === 'facebook') {
+  if (acct.platform === 'facebook' || acct.platform === 'linkedin') {
     try {
-      const r = await fb.publish(acct, post);
+      const r = acct.platform === 'facebook' ? await fb.publish(acct, post) : await linkedin.publish(acct, post);
       await save(post.id, { status: 'posted', external_id: r.id, permalink: r.permalink, posted_at: new Date().toISOString(), last_error: null });
       return { outcome: 'posted', detail: r.permalink ?? r.id };
     } catch (err) {
@@ -169,6 +170,7 @@ async function runDelete(acct: SocialAccount, post: SocialPost) {
   if (!(await claim(post.id, 'delete_requested', 'deleting'))) return { outcome: 'skipped_claimed_elsewhere' };
   try {
     if (acct.platform === 'instagram') await ig.deleteMedia(acct, post.external_id);
+    else if (acct.platform === 'linkedin') await linkedin.deletePost(acct, post.external_id);
     else await fb.deletePost(acct, post.external_id);
     await save(post.id, { status: 'deleted', deleted_at: new Date().toISOString(), last_error: null });
     return { outcome: 'deleted' };

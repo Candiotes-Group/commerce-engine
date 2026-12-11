@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { clientForBearer, cors, resourceMetadataUrl, SCOPE } from '../lib/connector/oauth';
-import { TOOLS, callTool } from '../lib/connector/tools';
+import { baseUrl, clientForBearer, cors, resourceMetadataUrl, SCOPE } from '../lib/connector/oauth';
+import { ALL_TOOLS, callTool } from '../lib/connector/registry';
 
 /**
  * Remote MCP server (Streamable HTTP, stateless, JSON responses). Added to
@@ -25,7 +25,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const messages = Array.isArray(body) ? body : [body];
   const replies = [];
   for (const m of messages) {
-    const r = await handle(slug, m);
+    const r = await handle(slug, m, baseUrl(req));
     if (r) replies.push(r);
   }
   if (!replies.length) return res.status(202).end(); // notifications only
@@ -33,7 +33,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   return res.status(200).json(Array.isArray(body) ? replies : replies[0]);
 }
 
-async function handle(slug: string, m: any) {
+async function handle(slug: string, m: any, base: string) {
   if (!m || m.jsonrpc !== '2.0' || typeof m.method !== 'string') {
     return { jsonrpc: '2.0', id: m?.id ?? null, error: { code: -32600, message: 'Invalid request' } };
   }
@@ -47,10 +47,11 @@ async function handle(slug: string, m: any) {
       return ok({
         protocolVersion: SUPPORTED.includes(asked) ? asked : SUPPORTED[0],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'commerce-engine-social', title: 'Social posting', version: '1.0.0' },
+        serverInfo: { name: 'commerce-engine-social', title: 'Social posting and LinkedIn ads', version: '1.1.0' },
         instructions:
-          `Signed in as business "${slug}". Posts and deletes here go public on Instagram and Facebook. ` +
+          `Signed in as business "${slug}". Posts and deletes here go public on Instagram, Facebook and LinkedIn. ` +
           'Only schedule content the business owner approved, and only delete a live post the owner asked to remove; pass the approval reference each time. ' +
+          'LinkedIn ad tools create everything as DRAFT; making anything ACTIVE or changing a budget spends money, so do it only with the owner\'s approval for that exact change. ' +
           'Times are ISO 8601 with a timezone offset.',
       });
     }
@@ -60,9 +61,9 @@ async function handle(slug: string, m: any) {
     case 'ping':
       return ok({});
     case 'tools/list':
-      return ok({ tools: TOOLS.map(({ run, ...t }) => t) });
+      return ok({ tools: ALL_TOOLS.map(({ run, ...t }) => t) });
     case 'tools/call':
-      return ok(await callTool(slug, m.params?.name, m.params?.arguments ?? {}));
+      return ok(await callTool(slug, m.params?.name, m.params?.arguments ?? {}, { baseUrl: base }));
     default:
       return fail(-32601, `Method not found: ${m.method}`);
   }

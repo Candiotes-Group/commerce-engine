@@ -1,11 +1,12 @@
-export type Platform = 'instagram' | 'facebook';
+export type Platform = 'instagram' | 'facebook' | 'linkedin';
 
 /**
  * image    - one picture (IG feed post / FB photo post)
  * carousel - 2-10 pictures (IG carousel / FB multi-photo post)
  * story    - one picture or video as a Story
  * reel     - one video as a Reel (Instagram only for now)
- * text     - Facebook only: a text or link post
+ * text     - Facebook or LinkedIn: a text or link post
+ * (LinkedIn takes text, image and carousel; a carousel is a multi-image post.)
  * existing - a post we did not create, only here so it can be deleted
  */
 export type PostKind = 'image' | 'carousel' | 'story' | 'reel' | 'text' | 'existing';
@@ -29,7 +30,8 @@ export interface SocialAccount {
   platform: Platform;
   account_id: string;      // Instagram professional account id, or Facebook Page id
   label: string | null;
-  access_token: string;    // System User token (never-expiring) with access to this asset
+  access_token: string;    // System User token (never-expiring) with access to this asset. Null for LinkedIn.
+  linkedin_connection_id?: string | null; // LinkedIn: whose sign-in posts for this Page/profile (linkedin_connections.id)
   active: boolean;
 }
 

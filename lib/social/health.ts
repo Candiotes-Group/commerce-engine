@@ -1,6 +1,7 @@
 import { getSupabase } from '../supabase';
 import * as ig from './instagram';
 import * as fb from './facebook';
+import * as linkedin from '../linkedin/posts';
 import type { SocialAccount } from './types';
 
 /**
@@ -23,9 +24,11 @@ export async function runHealthCheck(clientSlug?: string) {
   for (const acct of (accounts ?? []) as SocialAccount[]) {
     const now = new Date().toISOString();
     try {
-      const mod = acct.platform === 'instagram' ? ig : fb;
+      const mod = acct.platform === 'instagram' ? ig : acct.platform === 'linkedin' ? linkedin : fb;
       const info = await mod.checkAccount(acct);
-      const media = acct.platform === 'instagram' ? await ig.recentMedia(acct) : await fb.recentPosts(acct);
+      const media = acct.platform === 'instagram' ? await ig.recentMedia(acct)
+        : acct.platform === 'linkedin' ? await linkedin.recentPosts(acct)
+        : await fb.recentPosts(acct);
       if (media.length) {
         const { error: upErr } = await db.from('social_recent_media').upsert(
           media.map((m: any) => ({ ...m, account_id: acct.id, synced_at: now })),
@@ -43,6 +46,22 @@ export async function runHealthCheck(clientSlug?: string) {
       await db.from('social_accounts').update({ last_check_at: now, last_check_ok: false, last_check_error: msg }).eq('id', acct.id);
       out.push({ client: acct.client_slug, platform: acct.platform, account: acct.account_id, ok: false, error: msg });
     }
+  }
+
+  // LinkedIn sign-ins last 60 days, and most apps get no refresh token: warn a week ahead.
+  let lq = db.from('linkedin_connections').select('id, client_slug, member_name, expires_at, refresh_token_enc, refresh_expires_at').eq('active', true);
+  if (clientSlug) lq = lq.eq('client_slug', clientSlug);
+  const { data: conns } = await lq;
+  for (const c of conns ?? []) {
+    const now = new Date().toISOString();
+    const canRefresh = !!c.refresh_token_enc && (!c.refresh_expires_at || new Date(c.refresh_expires_at).getTime() > Date.now() + 7 * 86400_000);
+    const left = new Date(c.expires_at).getTime() - Date.now();
+    const ok = canRefresh || left > 7 * 86400_000;
+    const error = ok ? null : left > 0
+      ? `LinkedIn sign-in for ${c.member_name ?? 'member'} ends ${c.expires_at.slice(0, 10)}; reconnect with linkedin_connect`
+      : `LinkedIn sign-in for ${c.member_name ?? 'member'} has expired; reconnect with linkedin_connect`;
+    await db.from('linkedin_connections').update({ last_check_at: now, last_check_ok: ok, last_check_error: error }).eq('id', c.id);
+    if (!ok) out.push({ client: c.client_slug, platform: 'linkedin', account: `sign-in ${c.member_name ?? c.id}`, ok: false, error: error! });
   }
   return out;
 }
