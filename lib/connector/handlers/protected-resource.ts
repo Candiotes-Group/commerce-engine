@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { baseUrl, cors, mcpUrl, SCOPE } from '../../lib/connector/oauth';
+import { baseUrl, cors, mcpUrl, SCOPE } from '../oauth';
 
 /** RFC 9728 protected resource metadata for /api/mcp. */
 export default function handler(req: VercelRequest, res: VercelResponse) {

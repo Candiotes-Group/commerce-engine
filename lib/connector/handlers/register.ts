@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getSupabase } from '../../lib/supabase';
-import { cors, isAllowedRedirect, oauthError, randomToken } from '../../lib/connector/oauth';
+import { getSupabase } from '../../supabase';
+import { cors, isAllowedRedirect, oauthError, randomToken } from '../oauth';
 
 /**
  * RFC 7591 dynamic client registration. Claude registers itself here when

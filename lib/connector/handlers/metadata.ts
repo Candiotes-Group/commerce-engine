@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { baseUrl, cors, SCOPE } from '../../lib/connector/oauth';
+import { baseUrl, cors, SCOPE } from '../oauth';
 
 /** RFC 8414 authorization server metadata (served at /.well-known/oauth-authorization-server). */
 export default function handler(req: VercelRequest, res: VercelResponse) {

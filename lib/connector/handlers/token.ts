@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getSupabase } from '../../lib/supabase';
-import { cors, issueTokens, oauthError, pkceOk, redirectMatches, sha256 } from '../../lib/connector/oauth';
+import { getSupabase } from '../../supabase';
+import { cors, issueTokens, oauthError, pkceOk, redirectMatches, sha256 } from '../oauth';
 
 /** Token endpoint: authorization_code (with PKCE) and refresh_token (rotated). */
 export default async function handler(req: VercelRequest, res: VercelResponse) {

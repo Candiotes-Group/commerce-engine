@@ -51,7 +51,7 @@ api/health.ts                       - GET /api/health sanity check
 api/social/run.ts                   - publish due Instagram/Facebook posts, carry out deletes (pg_cron)
 api/social/health.ts                - daily social connection check + recent-post sync (pg_cron)
 api/mcp.ts                          - Claude connector (MCP) for the social publisher, one sign-in per client
-api/oauth/*                         - OAuth sign-in for that connector
+api/oauth/[action].ts               - OAuth sign-in for that connector (one function: Hobby plan allows 12)
 lib/                                 - shared code every webhook calls into
 supabase/schema.sql                  - run once in the Supabase SQL editor
 supabase/add-tracking-columns.sql    - run once, adds the columns the track button needs

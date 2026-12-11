@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getSupabase } from '../../lib/supabase';
-import { redirectMatches, randomToken, sha256 } from '../../lib/connector/oauth';
+import { getSupabase } from '../../supabase';
+import { redirectMatches, randomToken, sha256 } from '../oauth';
 
 /**
  * GET shows a small sign-in page; POST checks the client's access code and
