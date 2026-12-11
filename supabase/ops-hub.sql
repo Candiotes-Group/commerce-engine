@@ -52,5 +52,10 @@ create table if not exists sync_runs (
 create index if not exists idx_metrics_client_date on metrics_daily (client_id, date);
 create index if not exists idx_sync_runs_integration on sync_runs (integration_id, started_at desc);
 
--- RLS: same stance as schema.sql — server-side service-role access only.
--- Turn RLS on before ever exposing any of this to a browser or the anon key.
+-- RLS ON with no policies, same as schema.sql: the anon and authenticated roles
+-- can read nothing; only the server-side service role gets in.
+alter table integrations enable row level security;
+alter table metrics_daily enable row level security;
+alter table sync_runs enable row level security;
+
+grant all on integrations, metrics_daily, sync_runs to service_role;

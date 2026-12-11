@@ -2,6 +2,7 @@
   "crons": [{ "path": "/api/cron/sync", "schedule": "0 5 * * *" }],
   "functions": {
     "api/cron/sync.ts": { "maxDuration": 300 },
-    "api/mcp.ts": { "maxDuration": 60 }
+    "api/mcp.ts": { "maxDuration": 60 },
+    "api/social/*.ts": { "maxDuration": 60 }
   }
 }

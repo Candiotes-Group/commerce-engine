@@ -16,10 +16,10 @@ insert into clients (
   shipping_update_template,
   system_prompt
 ) values (
-  'Belora',
-  'belora',
-  '153701712820883',              -- Phone number ID, from Meta API Setup
-  '2152723835319532',             -- WhatsApp Business Account ID
+  'Belora',                       -- client name
+  'belora',                       -- slug, also used in the Shopify webhook ?client= param
+  'PASTE_PHONE_NUMBER_ID_HERE',   -- Phone number ID, from Meta API Setup (copy it, don't retype it)
+  'PASTE_WABA_ID_HERE',           -- WhatsApp Business Account ID
   'PASTE_PERMANENT_SYSTEM_USER_TOKEN_HERE',
   'PASTE_META_APP_SECRET_HERE',
   'belora.myshopify.com',
@@ -45,3 +45,7 @@ insert into clients (
   order_confirmation_template = excluded.order_confirmation_template,
   shipping_update_template = excluded.shipping_update_template,
   system_prompt = excluded.system_prompt;
+
+-- Sanity check after running: the phone number ID is the most common thing to
+-- mistype, and a wrong one fails silently ("No client configured" in the logs).
+-- select slug, length(whatsapp_phone_number_id) as len, whatsapp_phone_number_id from clients;

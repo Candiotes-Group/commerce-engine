@@ -48,10 +48,16 @@ api/webhooks/shopify-order.ts       - Shopify "orders/create" -> WhatsApp order 
 api/webhooks/shopify-fulfillment.ts - Shopify "fulfillments/create" -> WhatsApp shipping update
 api/track/[client]/[orderId].ts     - the "Track my order" button's destination (302 redirect)
 api/health.ts                       - GET /api/health sanity check
+api/social/run.ts                   - publish due Instagram/Facebook posts, carry out deletes (pg_cron)
+api/social/health.ts                - daily social connection check + recent-post sync (pg_cron)
 lib/                                 - shared code every webhook calls into
 supabase/schema.sql                  - run once in the Supabase SQL editor
 supabase/add-tracking-columns.sql    - run once, adds the columns the track button needs
 supabase/onboard-client.example.sql  - copy, fill in, run per new client
+supabase/harden-existing-db.sql      - one-off: RLS, grants and dedup index for a DB built from the old schema.sql
+supabase/social-publisher.sql        - social publisher tables, view and pg_cron jobs
+supabase/onboard-social-account.example.sql - copy, fill in, run per client for the social publisher
+docs/social-publisher.md             - social publisher: how it works and per-client Meta setup
 ```
 
 ## One-time setup
@@ -153,6 +159,12 @@ values ((select id from clients where slug = 'belora'), 'facebook', '<meta ad ac
 
 Windsor field names differ per connector; check
 `https://connectors.windsor.ai/<connector>/fields` and adjust `lib/windsor.ts`.
+
+## Social publisher
+
+The same deployment also posts to clients' Instagram and Facebook Pages,
+deletes posts, and checks the connection daily. See
+[docs/social-publisher.md](docs/social-publisher.md).
 
 ## Local development
 
