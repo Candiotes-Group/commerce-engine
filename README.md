@@ -138,6 +138,28 @@ where client_id = (select id from clients where slug = 'belora')
 
 Set it back to `'bot'` to hand it back.
 
+## Ops Hub (reporting layer, operator-only)
+
+Pulls each client's ad/analytics data through Windsor.ai into Supabase, and
+exposes it to you and your agents over MCP. Clients never log in.
+
+- `supabase/ops-hub.sql` - run once after `schema.sql` (adds `integrations`, `metrics_daily`, `sync_runs`)
+- `lib/windsor.ts` - Windsor Connectors API client (filters to the client's `account_id`)
+- `lib/sync.ts` - upserts the last 7 days per integration (idempotent)
+- `api/cron/sync.ts` - daily sync, scheduled in `vercel.json`, needs `CRON_SECRET`
+- `api/mcp.ts` - MCP endpoint, needs `Authorization: Bearer $OPERATOR_TOKEN`.
+  Tools: `list_clients`, `list_integrations`, `get_metrics`, `sync_now`
+
+Connect a client's account (after connecting it inside Windsor):
+
+```sql
+insert into integrations (client_id, platform, account_id, label)
+values ((select id from clients where slug = 'belora'), 'facebook', '<meta ad account id>', 'Belora Meta');
+```
+
+Windsor field names differ per connector; check
+`https://connectors.windsor.ai/<connector>/fields` and adjust `lib/windsor.ts`.
+
 ## Social publisher
 
 The same deployment also posts to clients' Instagram and Facebook Pages,
