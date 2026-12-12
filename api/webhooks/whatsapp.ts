@@ -8,6 +8,7 @@ import {
 } from '../../lib/conversations';
 import { getBotReply } from '../../lib/claude';
 import { sendWhatsAppText } from '../../lib/whatsapp';
+import { handleDmWebhook, isDmPayload } from '../../lib/dm/handler';
 
 /**
  * One shared endpoint for every client. Meta's apps (one per client, or one
@@ -15,6 +16,10 @@ import { sendWhatsAppText } from '../../lib/whatsapp';
  * this same URL; the incoming payload's phone_number_id tells us which
  * client it belongs to, and each client's own App Secret verifies the
  * signature — so one tenant can never forge messages for another.
+ *
+ * Instagram DMs and Facebook Messenger arrive here too (also served as
+ * /api/webhooks/meta): see lib/dm/handler.ts. One function for all three
+ * keeps us inside the Vercel Hobby plan's 12-function limit.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method === 'GET') {
@@ -54,6 +59,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // couple of seconds at most, well inside what Meta tolerates before it
   // would consider retrying.
   try {
+    if (isDmPayload(payload)) {
+      await handleDmWebhook(payload, rawBody, req.headers['x-hub-signature-256'] as string | undefined);
+      res.status(200).send('EVENT_RECEIVED');
+      return;
+    }
+
     const value = payload?.entry?.[0]?.changes?.[0]?.value;
     const phoneNumberId = value?.metadata?.phone_number_id;
     if (!phoneNumberId) {

@@ -8,9 +8,16 @@
     },
     "api/linkedin/*.ts": {
       "maxDuration": 60
+    },
+    "api/webhooks/whatsapp.ts": {
+      "maxDuration": 60
     }
   },
   "rewrites": [
+    {
+      "source": "/api/webhooks/meta",
+      "destination": "/api/webhooks/whatsapp"
+    },
     {
       "source": "/.well-known/oauth-authorization-server",
       "destination": "/api/oauth/metadata"
