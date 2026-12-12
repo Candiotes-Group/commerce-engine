@@ -3,7 +3,7 @@ import { readRawBody, verifyShopifySignature } from '../../lib/verify';
 import { getClientBySlug } from '../../lib/clients';
 import { getSupabase } from '../../lib/supabase';
 import { sendWhatsAppTemplate } from '../../lib/whatsapp';
-import { normalizePhone } from '../../lib/phone';
+import { toWhatsAppNumber } from '../../lib/phone';
 
 /**
  * Shopify "fulfillments/create" webhook — fires when an order ships.
@@ -40,13 +40,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // not safe on Vercel.
   try {
     const fulfillment = JSON.parse(rawBody.toString('utf8'));
-    const rawPhone: string | undefined = fulfillment?.destination?.phone;
+    const supabase = getSupabase();
+    // The order confirmation stored the customer's number; use it when the
+    // fulfillment's shipping address carries none.
+    const { data: orderRow } = await supabase
+      .from('orders')
+      .select('customer_phone')
+      .eq('client_id', client.id)
+      .eq('shopify_order_id', String(fulfillment.order_id))
+      .maybeSingle();
+    const rawPhone: string | undefined = fulfillment?.destination?.phone || orderRow?.customer_phone || undefined;
     if (!rawPhone) {
       console.error('Fulfillment has no phone number, cannot WhatsApp it', fulfillment?.id);
       res.status(200).send('OK');
       return;
     }
-    const phone = normalizePhone(rawPhone);
+    const phone = toWhatsAppNumber(rawPhone);
 
     if (!client.shipping_update_template) {
       console.error('No shipping_update_template configured for client', slug);
@@ -54,9 +63,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return;
     }
 
-    const trackingNumber: string = fulfillment.tracking_number ?? 'N/A';
+    const trackingNumber: string = fulfillment.tracking_number || 'N/A';
     const trackingUrl: string =
-      fulfillment.tracking_url ?? (Array.isArray(fulfillment.tracking_urls) ? fulfillment.tracking_urls[0] : '') ?? '';
+      fulfillment.tracking_url || (Array.isArray(fulfillment.tracking_urls) ? fulfillment.tracking_urls[0] : '') || '';
+    // WhatsApp refuses an empty template variable, so with no courier link
+    // {{2}} points at our own track link, which falls back to the Shopify
+    // order-status page.
+    const trackLink = `https://${req.headers.host}/api/track/${slug}/${fulfillment.order_id}`;
     // {{3}} in the template — the fulfillment payload's "destination" is the
     // shipping address, which carries first_name/last_name directly.
     const customerFirstName: string = fulfillment.destination?.first_name || 'there';
@@ -72,7 +85,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           type: 'body',
           parameters: [
             { type: 'text', text: trackingNumber },
-            { type: 'text', text: trackingUrl },
+            { type: 'text', text: trackingUrl || trackLink },
             { type: 'text', text: customerFirstName },
           ],
         },
@@ -88,7 +101,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       ]
     );
 
-    const supabase = getSupabase();
     await supabase
       .from('orders')
       .update({ status: 'shipped', tracking_number: trackingNumber, tracking_url: trackingUrl || null })
