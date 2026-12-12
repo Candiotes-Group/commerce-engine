@@ -12,9 +12,11 @@ import type { SocialAccount } from './types';
  * Results land on the social_accounts row (last_check_*). Something outside
  * this app (a scheduled agent, or a person) reads those and raises the alarm.
  */
-export async function runHealthCheck() {
+export async function runHealthCheck(clientSlug?: string) {
   const db = getSupabase();
-  const { data: accounts, error } = await db.from('social_accounts').select('*').eq('active', true);
+  let query = db.from('social_accounts').select('*').eq('active', true);
+  if (clientSlug) query = query.eq('client_slug', clientSlug);
+  const { data: accounts, error } = await query;
   if (error) throw new Error(`load social_accounts: ${error.message}`);
 
   const out: Array<{ client: string; platform: string; account: string; ok: boolean; name?: string; error?: string; synced?: number }> = [];

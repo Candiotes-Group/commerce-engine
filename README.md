@@ -50,6 +50,8 @@ api/track/[client]/[orderId].ts     - the "Track my order" button's destination 
 api/health.ts                       - GET /api/health sanity check
 api/social/run.ts                   - publish due Instagram/Facebook posts, carry out deletes (pg_cron)
 api/social/health.ts                - daily social connection check + recent-post sync (pg_cron)
+api/mcp.ts                          - Claude connector (MCP) for the social publisher, one sign-in per client
+api/oauth/[action].ts               - OAuth sign-in for that connector (one function: Hobby plan allows 12)
 lib/                                 - shared code every webhook calls into
 supabase/schema.sql                  - run once in the Supabase SQL editor
 supabase/add-tracking-columns.sql    - run once, adds the columns the track button needs
@@ -57,6 +59,7 @@ supabase/onboard-client.example.sql  - copy, fill in, run per new client
 supabase/harden-existing-db.sql      - one-off: RLS, grants and dedup index for a DB built from the old schema.sql
 supabase/social-publisher.sql        - social publisher tables, view and pg_cron jobs
 supabase/onboard-social-account.example.sql - copy, fill in, run per client for the social publisher
+supabase/social-connector.sql        - tables and functions for the Claude connector's sign-in
 docs/social-publisher.md             - social publisher: how it works and per-client Meta setup
 ```
 
@@ -142,7 +145,9 @@ Set it back to `'bot'` to hand it back.
 
 The same deployment also posts to clients' Instagram and Facebook Pages,
 deletes posts, and checks the connection daily. See
-[docs/social-publisher.md](docs/social-publisher.md).
+[docs/social-publisher.md](docs/social-publisher.md). Each client's Claude
+seat uses it through a custom connector with its own sign-in: see
+[docs/social-connector.md](docs/social-connector.md).
 
 ## Local development
 
