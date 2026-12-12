@@ -20,6 +20,8 @@ If the repo ever needs to go private again, budget for Vercel Pro first.
 
 - Answers customer WhatsApp messages using Claude, in that client's brand
   voice (their `system_prompt`), remembering the conversation per customer.
+- Can answer Instagram DMs and Facebook Messenger the same way, per channel,
+  off until switched on: see [docs/dm-bot.md](docs/dm-bot.md).
 - Sends an order confirmation and a shipping update automatically, via
   Shopify webhooks, as pre-approved WhatsApp template messages.
 - Stays out of the way the moment a human takes a conversation over — set
@@ -43,7 +45,8 @@ redeploy.
 ## Repo layout
 
 ```
-api/webhooks/whatsapp.ts            - incoming WhatsApp messages (GET = Meta verification, POST = messages)
+api/webhooks/whatsapp.ts            - incoming WhatsApp messages (GET = Meta verification, POST = messages);
+                                      also Instagram DMs and Messenger (served as /api/webhooks/meta too)
 api/webhooks/shopify-order.ts       - Shopify "orders/create" -> WhatsApp order confirmation
 api/webhooks/shopify-fulfillment.ts - Shopify "fulfillments/create" -> WhatsApp shipping update
 api/track/[client]/[orderId].ts     - the "Track my order" button's destination (302 redirect)
@@ -62,6 +65,9 @@ supabase/social-publisher.sql        - social publisher tables, view and pg_cron
 supabase/onboard-social-account.example.sql - copy, fill in, run per client for the social publisher
 supabase/social-connector.sql        - tables and functions for the Claude connector's sign-in
 supabase/linkedin.sql                - LinkedIn sign-ins, ad accounts and ad change log; adds 'linkedin' to social_accounts
+supabase/dm-channels.sql             - Instagram DM / Messenger channels; adds conversations.channel and draft messages
+supabase/onboard-dm-channel.example.sql - copy, fill in, run per Instagram account or Facebook Page
+docs/dm-bot.md                       - Instagram DMs and Messenger: modes, Meta setup, go-live
 docs/social-publisher.md             - social publisher: how it works and per-client Meta setup
 docs/linkedin.md                     - LinkedIn posting, statistics and ads: LinkedIn app setup and per-client connect
 ```
