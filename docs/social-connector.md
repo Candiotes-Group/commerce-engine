@@ -1,7 +1,7 @@
 # Claude connector for the social publisher
 
 Lets a client's Claude seat schedule, list and delete that client's
-Instagram and Facebook posts by talking to this app directly, the way it
+Instagram, Facebook and LinkedIn posts (and LinkedIn ads) by talking to this app directly, the way it
 would use any other connector. Each seat signs in as one client and can only
 ever see that client's accounts and posts.
 
@@ -30,6 +30,7 @@ ever see that client's accounts and posts.
 | `refresh_status` | Run the connection check now |
 | `process_queue_now` | Publish what is already due without waiting for the 5-minute run |
 | `resolve_needs_check` | Record what a person found for a post whose outcome was unknown |
+| `linkedin_*` | Connect LinkedIn, choose Pages and ad accounts, Page and post statistics, comments, and LinkedIn ads: see [linkedin.md](linkedin.md) |
 
 ## Set up (once)
 

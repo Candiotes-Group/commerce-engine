@@ -5,6 +5,9 @@
     },
     "api/mcp.ts": {
       "maxDuration": 60
+    },
+    "api/linkedin/*.ts": {
+      "maxDuration": 60
     }
   },
   "rewrites": [

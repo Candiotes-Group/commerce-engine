@@ -52,6 +52,7 @@ api/social/run.ts                   - publish due Instagram/Facebook posts, carr
 api/social/health.ts                - daily social connection check + recent-post sync (pg_cron)
 api/mcp.ts                          - Claude connector (MCP) for the social publisher, one sign-in per client
 api/oauth/[action].ts               - OAuth sign-in for that connector (one function: Hobby plan allows 12)
+api/linkedin/[action].ts            - "Connect LinkedIn" for a client: LinkedIn sign-in start and callback
 lib/                                 - shared code every webhook calls into
 supabase/schema.sql                  - run once in the Supabase SQL editor
 supabase/add-tracking-columns.sql    - run once, adds the columns the track button needs
@@ -60,7 +61,9 @@ supabase/harden-existing-db.sql      - one-off: RLS, grants and dedup index for 
 supabase/social-publisher.sql        - social publisher tables, view and pg_cron jobs
 supabase/onboard-social-account.example.sql - copy, fill in, run per client for the social publisher
 supabase/social-connector.sql        - tables and functions for the Claude connector's sign-in
+supabase/linkedin.sql                - LinkedIn sign-ins, ad accounts and ad change log; adds 'linkedin' to social_accounts
 docs/social-publisher.md             - social publisher: how it works and per-client Meta setup
+docs/linkedin.md                     - LinkedIn posting, statistics and ads: LinkedIn app setup and per-client connect
 ```
 
 ## One-time setup

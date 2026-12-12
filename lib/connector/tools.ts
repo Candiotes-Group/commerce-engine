@@ -8,30 +8,40 @@ import { runHealthCheck } from '../social/health';
  * client's accounts or posts.
  */
 
-type Json = Record<string, any>;
-interface Tool {
+export type Json = Record<string, any>;
+export interface ToolContext { baseUrl: string }
+export interface Tool {
   name: string;
   title: string;
   description: string;
   inputSchema: Json;
   annotations: Json;
-  run: (slug: string, args: Json) => Promise<unknown>;
+  run: (slug: string, args: Json, ctx: ToolContext) => Promise<unknown>;
 }
 
 const POST_FIELDS = 'id, kind, caption, media_urls, video_url, link, scheduled_at, status, external_id, permalink, last_error, approval_ref, posted_at, deleted_at, account:social_accounts!inner(platform, label, client_slug)';
 
-class ToolError extends Error {}
+export class ToolError extends Error {}
 
 async function accounts(slug: string) {
   const { data, error } = await getSupabase()
-    .from('social_accounts').select('id, platform, label, active, last_check_at, last_check_ok, last_check_error, last_check_name, quota_used, quota_total')
+    .from('social_accounts').select('id, platform, account_id, label, active, last_check_at, last_check_ok, last_check_error, last_check_name, quota_used, quota_total')
     .eq('client_slug', slug);
   if (error) throw new Error(error.message);
   return data ?? [];
 }
 
-async function accountFor(slug: string, platform: string) {
-  const a = (await accounts(slug)).find((x) => x.platform === platform);
+async function accountFor(slug: string, platform: string, linkedinAccount?: string) {
+  const all = (await accounts(slug)).filter((x) => x.platform === platform);
+  if (platform === 'linkedin') {
+    const on = all.filter((x) => x.active && (!linkedinAccount || x.account_id === linkedinAccount));
+    if (on.length === 1) return on[0];
+    if (!on.length) throw new ToolError(linkedinAccount
+      ? `${linkedinAccount} is not a switched-on LinkedIn Page or profile for this business. See linkedin_status.`
+      : 'No LinkedIn Page or profile is switched on for this business. Use linkedin_connect, then linkedin_choose_accounts.');
+    throw new ToolError(`This business has several LinkedIn Pages/profiles switched on; pass linkedin_account, one of: ${on.map((x) => `${x.account_id} (${x.label ?? ''})`).join(', ')}`);
+  }
+  const a = all[0];
   if (!a) throw new ToolError(`No ${platform} account is connected for this business.`);
   if (!a.active) throw new ToolError(`The ${platform} account is switched off (no working Meta token yet).`);
   return a;
@@ -51,7 +61,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'get_status',
     title: 'Connection status',
-    description: 'Shows this business\'s connected Instagram and Facebook accounts, whether the last daily connection check passed (and the error if not), Instagram posting quota, and how many posts are scheduled or need attention.',
+    description: 'Shows this business\'s connected Instagram, Facebook and LinkedIn accounts, whether the last daily connection check passed (and the error if not), Instagram posting quota, and how many posts are scheduled or need attention.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     async run(slug) {
@@ -92,14 +102,15 @@ export const TOOLS: Tool[] = [
   {
     name: 'schedule_post',
     title: 'Schedule a post',
-    description: 'Queues an APPROVED post to publish at a set time on Instagram, Facebook or both. It goes public automatically at scheduled_at (checked every 5 minutes), so only call this after the business owner approved this exact content, and pass where that approval is recorded in approval_ref. Kinds: image (1 media URL), carousel (2-10 media URLs), story (1 image URL or a video_url), reel (video_url, Instagram only), text (Facebook only: caption and/or link). Media must be public HTTPS URLs; Instagram images must be JPEG.',
+    description: 'Queues an APPROVED post to publish at a set time on Instagram, Facebook, LinkedIn or several. It goes public automatically at scheduled_at (checked every 5 minutes), so only call this after the business owner approved this exact content, and pass where that approval is recorded in approval_ref. Kinds: image (1 media URL), carousel (2-10 media URLs; LinkedIn up to 20, shown as a multi-image post), story (1 image URL or a video_url; not LinkedIn), reel (video_url, Instagram only), text (Facebook or LinkedIn: caption and/or link). Media must be public HTTPS URLs; Instagram images must be JPEG; LinkedIn takes JPEG, PNG or GIF up to 8 MB. On LinkedIn, #words become hashtags. If the business has more than one LinkedIn Page/profile switched on, pass linkedin_account.',
     inputSchema: {
       type: 'object',
       properties: {
-        platforms: { type: 'array', items: { type: 'string', enum: ['instagram', 'facebook'] }, minItems: 1 },
+        platforms: { type: 'array', items: { type: 'string', enum: ['instagram', 'facebook', 'linkedin'] }, minItems: 1 },
+        linkedin_account: { type: 'string', description: 'LinkedIn author URN, e.g. urn:li:organization:123 (see linkedin_status). Needed only when several are switched on.' },
         kind: { type: 'string', enum: ['image', 'carousel', 'story', 'reel', 'text'] },
         caption: { type: 'string' },
-        media_urls: { type: 'array', items: { type: 'string' }, maxItems: 10 },
+        media_urls: { type: 'array', items: { type: 'string' }, maxItems: 20 },
         video_url: { type: 'string' },
         link: { type: 'string' },
         scheduled_at: { type: 'string', description: 'ISO 8601 with timezone offset, e.g. 2026-12-15T12:30:00+02:00' },
@@ -119,7 +130,10 @@ export const TOOLS: Tool[] = [
       if (![...media, ...(a.video_url ? [a.video_url] : []), ...(a.link ? [a.link] : [])].every(httpsUrl)) throw new ToolError('All URLs must be public https:// links.');
       const n = media.length;
       if (a.kind === 'image' && n !== 1) throw new ToolError('image needs exactly 1 media URL');
-      if (a.kind === 'carousel' && (n < 2 || n > 10)) throw new ToolError('carousel needs 2 to 10 media URLs');
+      const onlyLinkedIn = a.platforms.every((p: string) => p === 'linkedin');
+      if (a.kind === 'carousel' && (n < 2 || n > (onlyLinkedIn ? 20 : 10))) throw new ToolError(`carousel needs 2 to ${onlyLinkedIn ? 20 : 10} media URLs`);
+      if (a.platforms.includes('linkedin') && !['text', 'image', 'carousel'].includes(a.kind)) throw new ToolError('LinkedIn takes text, image and carousel posts only.');
+      if (a.platforms.includes('linkedin') && a.kind !== 'text' && a.link) throw new ToolError('On LinkedIn a link goes on a text post (shown as a link card), not with pictures; put the link in the caption instead.');
       if (a.kind === 'story' && !n && !a.video_url) throw new ToolError('story needs a media URL or video_url');
       if (a.kind === 'reel' && !a.video_url) throw new ToolError('reel needs a video_url');
       if (a.kind === 'reel' && a.platforms.includes('facebook')) throw new ToolError('Reels are Instagram only for now; post the Facebook version by hand.');
@@ -128,7 +142,7 @@ export const TOOLS: Tool[] = [
 
       const rows = [];
       for (const platform of [...new Set<string>(a.platforms)]) {
-        const acct = await accountFor(slug, platform);
+        const acct = await accountFor(slug, platform, a.linkedin_account);
         rows.push({
           account_id: acct.id, kind: a.kind, caption: a.caption ?? null, media_urls: n ? media : null,
           video_url: a.video_url ?? null, link: a.link ?? null, scheduled_at: when.toISOString(),
@@ -182,13 +196,14 @@ export const TOOLS: Tool[] = [
   {
     name: 'delete_live_post',
     title: 'Delete a live post',
-    description: 'Deletes a post that is live on Instagram or Facebook. This cannot be undone, so only call it after the business owner asked for this specific post to be removed, and pass where that is recorded in approval_ref. Identify the post by post_id (one we published) or by platform + external_id from list_recent_media (one posted elsewhere). Carousels are deleted whole.',
+    description: 'Deletes a post that is live on Instagram, Facebook or LinkedIn. This cannot be undone, so only call it after the business owner asked for this specific post to be removed, and pass where that is recorded in approval_ref. Identify the post by post_id (one we published) or by platform + external_id from list_recent_media (one posted elsewhere). Carousels are deleted whole.',
     inputSchema: {
       type: 'object',
       properties: {
         post_id: { type: 'string' },
-        platform: { type: 'string', enum: ['instagram', 'facebook'] },
+        platform: { type: 'string', enum: ['instagram', 'facebook', 'linkedin'] },
         external_id: { type: 'string' },
+        linkedin_account: { type: 'string', description: 'LinkedIn author URN, when several are switched on' },
         approval_ref: { type: 'string' },
       },
       required: ['approval_ref'], additionalProperties: false,
@@ -204,7 +219,7 @@ export const TOOLS: Tool[] = [
         return { id: p.id, status: 'delete_requested', note: 'Deleted within about 5 minutes. Check with list_posts.' };
       }
       if (!a.platform || !a.external_id) throw new ToolError('Give post_id, or platform and external_id.');
-      const acct = await accountFor(slug, a.platform);
+      const acct = await accountFor(slug, a.platform, a.platform === 'linkedin' ? a.linkedin_account : undefined);
       // Only ids seen on this business's own account, so a wrong id can't touch anything else.
       const { data: seen } = await db.from('social_recent_media').select('external_id, permalink').eq('account_id', acct.id).eq('external_id', a.external_id).maybeSingle();
       if (!seen) throw new ToolError('That post id was not found among this account\'s recent posts. Run refresh_status first, then list_recent_media.');
@@ -218,10 +233,10 @@ export const TOOLS: Tool[] = [
   {
     name: 'list_recent_media',
     title: 'Recent live posts',
-    description: 'The latest posts live on this business\'s Instagram and Facebook Page (including ones not made through this app), as of the last connection check. Use refresh_status to update it first.',
+    description: 'The latest posts live on this business\'s Instagram, Facebook Page and LinkedIn Pages (including ones not made through this app), as of the last connection check. Use refresh_status to update it first.',
     inputSchema: {
       type: 'object',
-      properties: { platform: { type: 'string', enum: ['instagram', 'facebook'] }, limit: { type: 'integer', minimum: 1, maximum: 50, default: 25 } },
+      properties: { platform: { type: 'string', enum: ['instagram', 'facebook', 'linkedin'] }, limit: { type: 'integer', minimum: 1, maximum: 50, default: 25 } },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -277,15 +292,3 @@ export const TOOLS: Tool[] = [
     },
   },
 ];
-
-export async function callTool(slug: string, name: string, args: Json) {
-  const tool = TOOLS.find((t) => t.name === name);
-  if (!tool) return { isError: true, content: [{ type: 'text', text: `Unknown tool ${name}` }] };
-  try {
-    const result = await tool.run(slug, args ?? {});
-    return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
-  } catch (err) {
-    const msg = err instanceof ToolError ? err.message : `Server error: ${(err as Error).message}`;
-    return { isError: true, content: [{ type: 'text', text: msg }] };
-  }
-}

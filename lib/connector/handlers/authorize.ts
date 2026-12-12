@@ -76,7 +76,7 @@ function form(res: VercelResponse, q: Record<string, string>, redirectHost: stri
   res.setHeader('X-Frame-Options', 'DENY');
   return res.status(err ? 401 : 200).send(shell(`
     <h1>Connect Claude to social posting</h1>
-    <p>This lets <b>${esc(redirectHost)}</b> schedule, list and delete Instagram and Facebook posts for one business.</p>
+    <p>This lets <b>${esc(redirectHost)}</b> schedule, list and delete Instagram, Facebook and LinkedIn posts, and work on LinkedIn ads, for one business.</p>
     ${err ? `<p class="err">${esc(err)}</p>` : ''}
     <form method="post">${hidden}
       <label>Business short name<input name="client_slug" autocomplete="username" required></label>
