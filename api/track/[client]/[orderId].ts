@@ -18,7 +18,11 @@ import { getClientBySlug } from '../../../lib/clients';
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const slug = req.query.client as string | undefined;
-  const orderId = req.query.orderId as string | undefined;
+  // The shipping_update template's button was saved in Meta with a stray
+  // "{{1}}" (URL-encoded) in front of the variable, so its links arrive as
+  // /track/<slug>/{{1}}<order id>. Keep only the order id's digits.
+  const rawOrderId = req.query.orderId as string | undefined;
+  const orderId = rawOrderId?.replace(/^(\{\{1\}\}|%7B%7B1%7D%7D)/i, '');
 
   if (!slug || !orderId) {
     res.status(400).send('Missing client or order id');

@@ -3,7 +3,8 @@ import { readRawBody, verifyShopifySignature } from '../../lib/verify';
 import { getClientBySlug } from '../../lib/clients';
 import { getSupabase } from '../../lib/supabase';
 import { sendWhatsAppTemplate } from '../../lib/whatsapp';
-import { normalizePhone } from '../../lib/phone';
+import { toWhatsAppNumber } from '../../lib/phone';
+import { formatAmount } from '../../lib/money';
 
 /**
  * Shopify "orders/create" webhook. Configure this per client at
@@ -41,13 +42,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // not safe on Vercel.
   try {
     const order = JSON.parse(rawBody.toString('utf8'));
-    const rawPhone: string | undefined = order?.customer?.phone || order?.shipping_address?.phone;
+    const rawPhone: string | undefined =
+      order?.customer?.phone || order?.phone || order?.shipping_address?.phone || order?.billing_address?.phone;
     if (!rawPhone) {
       console.error('Order has no phone number, cannot WhatsApp it', order?.id);
       res.status(200).send('OK');
       return;
     }
-    const phone = normalizePhone(rawPhone);
+    const phone = toWhatsAppNumber(rawPhone);
 
     if (!client.order_confirmation_template) {
       console.error('No order_confirmation_template configured for client', slug);
@@ -55,8 +57,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return;
     }
 
+    // Shopify redelivers a webhook it thinks failed. An order already in the
+    // table has had its confirmation, so don't send it twice.
+    const supabase = getSupabase();
+    const { data: existing } = await supabase
+      .from('orders')
+      .select('id')
+      .eq('client_id', client.id)
+      .eq('shopify_order_id', String(order.id))
+      .maybeSingle();
+    if (existing) {
+      res.status(200).send('OK');
+      return;
+    }
+
     const orderNumber: string = order.name ?? String(order.order_number ?? '');
-    const total: string = order.total_price ?? '';
+    const total: string = formatAmount(order.total_price);
     const orderStatusUrl: string | null = order.order_status_url ?? null;
     // {{3}} in the template — a guest checkout (no order.customer) still has
     // a shipping/billing address, so fall back through those before giving
@@ -95,7 +111,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       ]
     );
 
-    const supabase = getSupabase();
     await supabase.from('orders').upsert(
       {
         client_id: client.id,
