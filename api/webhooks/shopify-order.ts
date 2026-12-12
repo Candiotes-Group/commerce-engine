@@ -29,10 +29,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return;
   }
 
+  console.log(`shopify-order webhook received for client ${slug}, topic ${req.headers['x-shopify-topic'] ?? 'unknown'}`);
   const rawBody = await readRawBody(req);
   const hmac = req.headers['x-shopify-hmac-sha256'] as string | undefined;
 
   if (!client.shopify_webhook_secret || !verifyShopifySignature(rawBody, hmac, client.shopify_webhook_secret)) {
+    // Logged so a wrong shopify_webhook_secret shows up in the Vercel logs
+    // instead of every order silently getting no message.
+    console.error(`shopify-order webhook: invalid signature for client ${slug} (check shopify_webhook_secret)`);
     res.status(401).send('Invalid signature');
     return;
   }
