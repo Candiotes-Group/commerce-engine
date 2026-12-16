@@ -41,6 +41,9 @@ export interface SocialPost {
   kind: PostKind;
   caption: string | null;
   media_urls: string[] | null;   // public HTTPS URLs; Instagram needs JPEG for images
+  media_paths?: string[] | null; // instead of media_urls: approved pictures in the client's Nextcloud content folder
+  media_etags?: string[] | null; // the version (ETag) of each media_paths file when it was approved
+  staged_paths?: string[] | null; // private bucket copies made for this post; removed once it is done
   video_url: string | null;
   link: string | null;
   scheduled_at: string;

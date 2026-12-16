@@ -90,10 +90,39 @@ login does **not** affect it.
    `supabase/onboard-social-account.example.sql`, then
    `select social_call('/api/social/health');` and check `social_status`.
 
+## Pictures from Nextcloud
+
+A post can name pictures in the business's Nextcloud content folder
+(`nextcloud_paths` on `schedule_post`) instead of public links, so nothing
+has to be uploaded to Shopify Files or shared publicly first.
+
+- **When queued:** each path must be inside the business's folder
+  (`social_media_roots`), a JPEG or PNG (JPEG for Instagram) and 8 MB or
+  less. Its version (ETag) is saved: that is the approved picture.
+- **When due:** the app reads the file from Nextcloud. If it changed since it
+  was queued, the post fails ("changed after it was approved") and nothing is
+  posted. Otherwise it copies it into the private `social-media` bucket and
+  gives Meta or LinkedIn a signed link that works for one hour.
+- **Afterwards:** the copies are removed once the post is posted or has failed
+  for good (a sweep on every run catches any left behind).
+- If Nextcloud is down at post time, nothing has gone public yet, so the
+  post is retried like any other safe failure.
+- Videos (reels, video Stories) still need a public `video_url` for now.
+
+Setup, once:
+1. In Nextcloud, make a user (e.g. `publisher`) and share each client's
+   content folder with it **read-only**. Create an app password for that
+   user (Personal settings > Security).
+2. Run `supabase/social-media-nextcloud.sql`, then add a
+   `social_media_roots` row per business (the folder as it appears in the
+   `publisher` user's files).
+3. Vercel > Environment Variables: `NEXTCLOUD_URL`, `NEXTCLOUD_USER`,
+   `NEXTCLOUD_APP_PASSWORD`. Redeploy.
+
 ## Limits worth knowing
 
 - Instagram: 50-100 API posts per account per rolling 24 hours (Meta's
   docs give both); `social_accounts.quota_used` shows usage.
-- Images must be public HTTPS URLs; Instagram takes JPEG only.
+- Images must be public HTTPS URLs or Nextcloud paths (see above); Instagram takes JPEG only.
 - Meta retires Graph API versions about two years after release. Bump
   `META_GRAPH_VERSION` when Meta's changelog says so.
