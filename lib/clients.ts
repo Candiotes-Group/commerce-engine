@@ -17,6 +17,7 @@ export interface ClientConfig {
 
   order_confirmation_template: string | null;
   shipping_update_template: string | null;
+  order_completed_template?: string | null;
 
   system_prompt: string;
 }

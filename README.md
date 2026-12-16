@@ -24,6 +24,10 @@ If the repo ever needs to go private again, budget for Vercel Pro first.
   off until switched on: see [docs/dm-bot.md](docs/dm-bot.md).
 - Sends an order confirmation and a shipping update automatically, via
   Shopify webhooks, as pre-approved WhatsApp template messages.
+- Sends an "order completed" WhatsApp once The Courier Guy marks the parcel
+  delivered (checked every 3 hours by pg_cron). Needs the courier waybill as
+  the Shopify fulfillment's tracking number, a Courier Guy API key in
+  `TCG_API_KEY_<SLUG>` and an approved `order_completed_template`.
 - Stays out of the way the moment a human takes a conversation over — set
   `conversations.status = 'human'` for that thread and the bot goes quiet
   on it, permanently, until you set it back.
@@ -48,7 +52,8 @@ redeploy.
 api/webhooks/whatsapp.ts            - incoming WhatsApp messages (GET = Meta verification, POST = messages);
                                       also Instagram DMs and Messenger (served as /api/webhooks/meta too)
 api/webhooks/shopify-order.ts       - Shopify "orders/create" -> WhatsApp order confirmation
-api/webhooks/shopify-fulfillment.ts - Shopify "fulfillments/create" -> WhatsApp shipping update
+api/webhooks/shopify-fulfillment.ts - Shopify "fulfillments/create" or "orders/fulfilled" -> WhatsApp shipping update
+api/orders/check-delivered.ts       - pg_cron: courier says delivered -> WhatsApp "order completed"
 api/track/[client]/[orderId].ts     - the "Track my order" button's destination (302 redirect)
 api/health.ts                       - GET /api/health sanity check
 api/social/run.ts                   - publish due Instagram/Facebook posts, carry out deletes (pg_cron)
@@ -59,6 +64,7 @@ api/linkedin/[action].ts            - "Connect LinkedIn" for a client: LinkedIn 
 lib/                                 - shared code every webhook calls into
 supabase/schema.sql                  - run once in the Supabase SQL editor
 supabase/add-tracking-columns.sql    - run once, adds the columns the track button needs
+supabase/order-delivered.sql         - run once: "order completed" columns and its pg_cron check
 supabase/onboard-client.example.sql  - copy, fill in, run per new client
 supabase/harden-existing-db.sql      - one-off: RLS, grants and dedup index for a DB built from the old schema.sql
 supabase/social-publisher.sql        - social publisher tables, view and pg_cron jobs

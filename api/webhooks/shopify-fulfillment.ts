@@ -6,7 +6,7 @@ import { sendWhatsAppTemplate } from '../../lib/whatsapp';
 import { toWhatsAppNumber } from '../../lib/phone';
 
 /**
- * Shopify "fulfillments/create" webhook — fires when an order ships.
+ * Shopify "fulfillments/create" or "orders/fulfilled" webhook — fires when an order ships.
  * Configure per client at /api/webhooks/shopify-fulfillment?client=<slug>.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -43,7 +43,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // api/webhooks/whatsapp.ts for why "respond early, keep working after" is
   // not safe on Vercel.
   try {
-    const fulfillment = JSON.parse(rawBody.toString('utf8'));
+    const payload = JSON.parse(rawBody.toString('utf8'));
+    const topic = String(req.headers['x-shopify-topic'] ?? '');
+    // Two Shopify webhook events can point here. "fulfillments/create"
+    // sends a fulfillment (order_id, destination, tracking_*). "orders/fulfilled"
+    // (what Shopify admin calls "Order fulfillment") sends the whole order,
+    // with its fulfillments in an array and the address under
+    // shipping_address. Read either into the same shape.
+    const isOrderPayload = topic === 'orders/fulfilled' || (payload?.order_id == null && Array.isArray(payload?.fulfillments));
+    const latest = isOrderPayload && Array.isArray(payload.fulfillments) && payload.fulfillments.length
+      ? payload.fulfillments[payload.fulfillments.length - 1]
+      : null;
+    const fulfillment = isOrderPayload
+      ? {
+          id: latest?.id,
+          order_id: payload.id,
+          destination: payload.shipping_address,
+          tracking_number: latest?.tracking_number,
+          tracking_url: latest?.tracking_url,
+          tracking_urls: latest?.tracking_urls,
+        }
+      : payload;
+    // "#1003" from the order payload; a fulfillment's name is "#1003.1".
+    const orderName: string | null = isOrderPayload
+      ? payload.name ?? null
+      : typeof payload.name === 'string' ? payload.name.replace(/\.\d+$/, '') : null;
     const supabase = getSupabase();
     // The order confirmation stored the customer's number; use it when the
     // fulfillment's shipping address carries none.
@@ -55,7 +79,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .maybeSingle();
     const rawPhone: string | undefined = fulfillment?.destination?.phone || orderRow?.customer_phone || undefined;
     if (!rawPhone) {
-      console.error('Fulfillment has no phone number, cannot WhatsApp it', fulfillment?.id);
+      console.error('Fulfillment has no phone number, cannot WhatsApp it', fulfillment?.order_id);
       res.status(200).send('OK');
       return;
     }
@@ -107,7 +131,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     await supabase
       .from('orders')
-      .update({ status: 'shipped', tracking_number: trackingNumber, tracking_url: trackingUrl || null })
+      .update({
+        status: 'shipped',
+        tracking_number: trackingNumber,
+        tracking_url: trackingUrl || null,
+        // Used by /api/orders/check-delivered for the "order completed" message.
+        ...(orderName ? { order_name: orderName } : {}),
+        customer_first_name: customerFirstName === 'there' ? null : customerFirstName,
+      })
       .eq('client_id', client.id)
       .eq('shopify_order_id', String(fulfillment.order_id));
 

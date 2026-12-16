@@ -122,6 +122,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         customer_phone: phone,
         status: 'confirmed',
         order_status_url: orderStatusUrl,
+        order_name: orderNumber || null,
+        customer_first_name: customerFirstName === 'there' ? null : customerFirstName,
       },
       { onConflict: 'client_id,shopify_order_id' }
     );
