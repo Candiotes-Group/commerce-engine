@@ -20,6 +20,7 @@ export interface DmChannel {
   page_id: string;
   meta_app_id: string | null;
   meta_app_secret: string | null;
+  page_access_token: string | null;
   mode: DmMode;
   test_sender_ids: string[];
   system_prompt: string | null;
@@ -51,10 +52,14 @@ export async function getDmChannel(channel: DmChannelKind, accountId: string): P
 /**
  * Replies go out through the Facebook Page (for Instagram too: the Page the
  * Instagram account is linked to), with a Page token derived from the System
- * User token the social publisher already stores for that Page. Nothing
- * extra to store or refresh.
+ * User token the social publisher already stores for that Page, unless the
+ * channel row has its own page_access_token.
  */
 export async function dmPageToken(dm: DmChannel): Promise<string> {
+  // A Page token set on the channel wins. Meta sometimes leaves
+  // pages_messaging out of System User tokens even when the app has it; a
+  // Page token generated in the app's Messenger settings always includes it.
+  if (dm.page_access_token) return dm.page_access_token;
   const { data, error } = await getSupabase()
     .from('social_accounts')
     .select('*')

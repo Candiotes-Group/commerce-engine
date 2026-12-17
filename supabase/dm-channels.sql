@@ -62,3 +62,8 @@ select c.slug as client_slug, d.channel, d.account_id, d.mode, d.approval_ref,
        (select count(*) from conversations v where v.client_id = d.client_id and v.channel = d.channel and v.status = 'human') as with_human,
        (select max(v.last_message_at) from conversations v where v.client_id = d.client_id and v.channel = d.channel) as last_message_at
 from dm_channels d join clients c on c.id = d.client_id;
+
+-- 4. Optional Page token per channel (added after launch). Used for replies
+-- instead of deriving one from the System User token, for when Meta leaves
+-- pages_messaging out of the System User token. Set in the dashboard, never in git.
+alter table dm_channels add column if not exists page_access_token text;
