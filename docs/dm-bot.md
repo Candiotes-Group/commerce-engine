@@ -76,6 +76,11 @@ of the Business Portfolio.
    `pages_messaging`, `pages_manage_metadata`, `instagram_manage_messages`.
    Paste it into `social_accounts.access_token` on the client's Facebook and
    Instagram rows (Supabase dashboard, never chat or git).
+   Check it in Meta's Access Token Debugger: if `pages_messaging` is missing
+   from its scopes (Meta sometimes leaves it out of System User tokens),
+   Messenger replies fail with error #230. Then generate a Page token in the
+   app's Messenger API settings > Generate access tokens for that Page and
+   put it in `dm_channels.page_access_token` on the messenger row.
 5. **Instagram app:** Settings > Messages and story replies > Message
    controls > Connected tools > **Allow access to messages** must be on.
 6. **Turn off Meta's own automated replies** (Business Suite > Inbox >
