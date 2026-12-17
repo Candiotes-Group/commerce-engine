@@ -33,7 +33,9 @@ export async function handleDmWebhook(payload: any, rawBody: Buffer, signature: 
       continue;
     }
 
-    const secret = dm.meta_app_secret || dm.client.meta_app_secret;
+    // Own secret on the row, else the agency app's (when the row is on it), else the client's WhatsApp app.
+    const agency = dm.meta_app_id && dm.meta_app_id === process.env.META_APP_ID?.trim() ? process.env.META_APP_SECRET?.trim() : undefined;
+    const secret = dm.meta_app_secret || agency || dm.client.meta_app_secret;
     if (!verifyMetaSignature(rawBody, signature, secret)) {
       console.error(`dm webhook: invalid signature for ${dm.client.slug} ${channel} (check dm_channels.meta_app_secret)`);
       continue;

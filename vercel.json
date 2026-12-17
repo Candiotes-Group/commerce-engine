@@ -11,6 +11,9 @@
     },
     "api/webhooks/whatsapp.ts": {
       "maxDuration": 60
+    },
+    "api/meta/*.ts": {
+      "maxDuration": 60
     }
   },
   "rewrites": [

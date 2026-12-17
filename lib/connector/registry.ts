@@ -2,9 +2,10 @@ import { GraphError } from '../social/graph';
 import { AdsToolError } from '../linkedin/ads';
 import { TOOLS, ToolError, type Json, type Tool, type ToolContext } from './tools';
 import { LINKEDIN_TOOLS } from './linkedin-tools';
+import { META_TOOLS } from './meta-tools';
 
-/** Every tool the connector serves: Instagram/Facebook/LinkedIn posting, then LinkedIn pages and ads. */
-export const ALL_TOOLS: Tool[] = [...TOOLS, ...LINKEDIN_TOOLS];
+/** Every tool the connector serves: Instagram/Facebook/LinkedIn posting, connecting Facebook/Instagram, then LinkedIn pages and ads. */
+export const ALL_TOOLS: Tool[] = [...TOOLS, ...META_TOOLS, ...LINKEDIN_TOOLS];
 
 export async function callTool(slug: string, name: string, args: Json, ctx: ToolContext) {
   const tool = ALL_TOOLS.find((t) => t.name === name);
