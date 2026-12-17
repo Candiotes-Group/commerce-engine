@@ -8,15 +8,18 @@ import type { SocialAccount, SocialPost } from './types';
  */
 
 const pageTokens = new Map<string, string>();
+// Keyed by Page and System User token, so pasting a new System User token
+// (e.g. with more permissions) takes effect at once, even in a warm function.
+const cacheKey = (acct: SocialAccount) => `${acct.account_id}:${acct.access_token.slice(-16)}`;
 
 export async function pageToken(acct: SocialAccount): Promise<string> {
-  const cached = pageTokens.get(acct.account_id);
+  const cached = pageTokens.get(cacheKey(acct));
   if (cached) return cached;
   const r = await graph('GET', acct.account_id, acct.access_token, { fields: 'access_token,name' });
   if (!r.access_token) {
     throw new Error(`No Page token returned for Page ${acct.account_id}: the System User needs this Page assigned with full control`);
   }
-  pageTokens.set(acct.account_id, r.access_token);
+  pageTokens.set(cacheKey(acct), r.access_token);
   return r.access_token;
 }
 
@@ -90,7 +93,7 @@ export async function deletePost(acct: SocialAccount, postId: string): Promise<v
 export async function checkAccount(acct: SocialAccount) {
   const r = await graph('GET', acct.account_id, acct.access_token, { fields: 'name,access_token' });
   if (!r.access_token) throw new Error('Page found but no Page token: System User lacks full control of this Page');
-  pageTokens.set(acct.account_id, r.access_token);
+  pageTokens.set(cacheKey(acct), r.access_token);
   return { name: r.name as string, quota: { used: null, total: null } };
 }
 
