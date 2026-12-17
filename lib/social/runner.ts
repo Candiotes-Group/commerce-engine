@@ -3,6 +3,7 @@ import { GraphError, GraphUnknownOutcome } from './graph';
 import * as ig from './instagram';
 import * as fb from './facebook';
 import * as linkedin from '../linkedin/posts';
+import { MediaError, removeStaged, stageMedia } from './media';
 import type { SocialAccount, SocialPost } from './types';
 
 /**
@@ -43,6 +44,9 @@ export async function runPublisher(): Promise<RunResult[]> {
   await db.from('social_posts')
     .update({ status: 'delete_requested', updated_at: new Date().toISOString() })
     .eq('status', 'deleting').lt('updated_at', stale);
+
+  // Picture copies left behind by a run that stopped early.
+  await sweepStaged();
 
   const { data: rows, error } = await db
     .from('social_posts')
@@ -96,18 +100,54 @@ async function safeFailure(post: SocialPost, backTo: 'scheduled' | 'processing',
   const attempts = (post.attempts ?? 0) + 1;
   const msg = (err as Error).message;
   // Bad request / missing permission / bad token: retrying won't fix it.
-  const permanent = err instanceof GraphError && err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429;
+  const permanent = (err instanceof GraphError || err instanceof MediaError) && err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429;
   const status = permanent || attempts >= MAX_ATTEMPTS ? 'failed' : backTo;
   await save(post.id, { status, attempts, last_error: msg });
   return { outcome: status === 'failed' ? 'failed' : 'retry_later', detail: msg };
 }
 
+/**
+ * Posts that name Nextcloud pictures (media_paths) get private one-hour links
+ * here, just before the network is asked to fetch them. Nothing goes public
+ * in this step, so a failure is an ordinary safe retry.
+ */
+async function prepareMedia(post: SocialPost) {
+  if (!post.media_paths?.length) return;
+  const { urls, staged } = await stageMedia(post.id, post.media_paths, post.media_etags ?? []);
+  post.media_urls = urls;
+  post.staged_paths = staged;
+  await save(post.id, { staged_paths: staged });
+}
+
 async function runPublish(acct: SocialAccount, post: SocialPost, timeLeft: () => number) {
+  const r = await publishOnce(acct, post, timeLeft);
+  // Keep the copies only while Instagram is still processing them.
+  if (post.staged_paths?.length && r.outcome !== 'processing' && r.outcome !== 'skipped_claimed_elsewhere') {
+    if (await removeStaged(post.staged_paths)) await save(post.id, { staged_paths: null });
+  }
+  return r;
+}
+
+async function sweepStaged() {
+  const db = getSupabase();
+  const { data, error } = await db.from('social_posts')
+    .select('id, staged_paths')
+    .not('staged_paths', 'is', null)
+    .not('status', 'in', '(scheduled,processing,publishing)')
+    .limit(20);
+  if (error) return console.error('sweep staged media', error);
+  for (const row of data ?? []) {
+    if (await removeStaged(row.staged_paths as string[])) await save(row.id as string, { staged_paths: null });
+  }
+}
+
+async function publishOnce(acct: SocialAccount, post: SocialPost, timeLeft: () => number) {
   const from = post.status; // 'scheduled' or 'processing'
   if (!(await claim(post.id, from, 'publishing'))) return { outcome: 'skipped_claimed_elsewhere' };
 
   if (acct.platform === 'facebook' || acct.platform === 'linkedin') {
     try {
+      await prepareMedia(post);
       const r = acct.platform === 'facebook' ? await fb.publish(acct, post) : await linkedin.publish(acct, post);
       await save(post.id, { status: 'posted', external_id: r.id, permalink: r.permalink, posted_at: new Date().toISOString(), last_error: null });
       return { outcome: 'posted', detail: r.permalink ?? r.id };
@@ -124,6 +164,7 @@ async function runPublish(acct: SocialAccount, post: SocialPost, timeLeft: () =>
   let containerId = post.container_id;
   try {
     if (!containerId) {
+      await prepareMedia(post);
       containerId = await ig.createContainer(acct, post);
       await save(post.id, { container_id: containerId });
     }

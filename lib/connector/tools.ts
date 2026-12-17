@@ -1,6 +1,7 @@
 import { getSupabase } from '../supabase';
 import { runPublisher } from '../social/runner';
 import { runHealthCheck } from '../social/health';
+import { contentRoot, MediaError, resolvePath, statFile } from '../social/media';
 
 /**
  * The tools a client's Claude seat sees. Every one is scoped to the client
@@ -19,7 +20,7 @@ export interface Tool {
   run: (slug: string, args: Json, ctx: ToolContext) => Promise<unknown>;
 }
 
-const POST_FIELDS = 'id, kind, caption, media_urls, video_url, link, scheduled_at, status, external_id, permalink, last_error, approval_ref, posted_at, deleted_at, account:social_accounts!inner(platform, label, client_slug)';
+const POST_FIELDS = 'id, kind, caption, media_urls, media_paths, video_url, link, scheduled_at, status, external_id, permalink, last_error, approval_ref, posted_at, deleted_at, account:social_accounts!inner(platform, label, client_slug)';
 
 export class ToolError extends Error {}
 
@@ -102,7 +103,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'schedule_post',
     title: 'Schedule a post',
-    description: 'Queues an APPROVED post to publish at a set time on Instagram, Facebook, LinkedIn or several. It goes public automatically at scheduled_at (checked every 5 minutes), so only call this after the business owner approved this exact content, and pass where that approval is recorded in approval_ref. Kinds: image (1 media URL), carousel (2-10 media URLs; LinkedIn up to 20, shown as a multi-image post), story (1 image URL or a video_url; not LinkedIn), reel (video_url, Instagram only), text (Facebook or LinkedIn: caption and/or link). Media must be public HTTPS URLs; Instagram images must be JPEG; LinkedIn takes JPEG, PNG or GIF up to 8 MB. On LinkedIn, #words become hashtags. If the business has more than one LinkedIn Page/profile switched on, pass linkedin_account.',
+    description: 'Queues an APPROVED post to publish at a set time on Instagram, Facebook, LinkedIn or several. It goes public automatically at scheduled_at (checked every 5 minutes), so only call this after the business owner approved this exact content, and pass where that approval is recorded in approval_ref. Kinds: image (1 media URL), carousel (2-10 media URLs; LinkedIn up to 20, shown as a multi-image post), story (1 image URL or a video_url; not LinkedIn), reel (video_url, Instagram only), text (Facebook or LinkedIn: caption and/or link). Pictures come either from nextcloud_paths (preferred: approved files in this business\'s Nextcloud content folder, e.g. "week-2026-12-14/images/day-02.jpg"; no upload needed, and the post is refused if a file changes after it was queued) or from media_urls (public HTTPS links). Not both. Instagram images must be JPEG; LinkedIn takes JPEG, PNG or GIF up to 8 MB. Videos (reels, video stories) still need video_url. On LinkedIn, #words become hashtags. If the business has more than one LinkedIn Page/profile switched on, pass linkedin_account.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -111,6 +112,7 @@ export const TOOLS: Tool[] = [
         kind: { type: 'string', enum: ['image', 'carousel', 'story', 'reel', 'text'] },
         caption: { type: 'string' },
         media_urls: { type: 'array', items: { type: 'string' }, maxItems: 20 },
+        nextcloud_paths: { type: 'array', items: { type: 'string' }, maxItems: 20, description: 'Pictures in this business\'s Nextcloud content folder, relative to it. Use instead of media_urls.' },
         video_url: { type: 'string' },
         link: { type: 'string' },
         scheduled_at: { type: 'string', description: 'ISO 8601 with timezone offset, e.g. 2026-12-15T12:30:00+02:00' },
@@ -126,9 +128,11 @@ export const TOOLS: Tool[] = [
       if (!isoWithZone(a.scheduled_at)) throw new ToolError('scheduled_at must be ISO 8601 with a timezone offset, e.g. 2026-12-15T12:30:00+02:00');
       const when = new Date(a.scheduled_at);
       if (when.getTime() < Date.now() - 10 * 60_000) throw new ToolError('scheduled_at is in the past. Use the current time to post now.');
+      const ncPaths: string[] = a.nextcloud_paths ?? [];
+      if (ncPaths.length && a.media_urls?.length) throw new ToolError('Pass pictures as nextcloud_paths or media_urls, not both.');
       const media: string[] = a.media_urls ?? [];
       if (![...media, ...(a.video_url ? [a.video_url] : []), ...(a.link ? [a.link] : [])].every(httpsUrl)) throw new ToolError('All URLs must be public https:// links.');
-      const n = media.length;
+      const n = media.length || ncPaths.length;
       if (a.kind === 'image' && n !== 1) throw new ToolError('image needs exactly 1 media URL');
       const onlyLinkedIn = a.platforms.every((p: string) => p === 'linkedin');
       if (a.kind === 'carousel' && (n < 2 || n > (onlyLinkedIn ? 20 : 10))) throw new ToolError(`carousel needs 2 to ${onlyLinkedIn ? 20 : 10} media URLs`);
@@ -139,12 +143,34 @@ export const TOOLS: Tool[] = [
       if (a.kind === 'reel' && a.platforms.includes('facebook')) throw new ToolError('Reels are Instagram only for now; post the Facebook version by hand.');
       if (a.kind === 'text' && a.platforms.includes('instagram')) throw new ToolError('Instagram has no text-only posts.');
       if (a.kind === 'text' && !a.caption && !a.link) throw new ToolError('text post needs a caption or link');
+      if (ncPaths.length && a.kind === 'text') throw new ToolError('A text post takes no pictures.');
+
+      // Record the exact version of each Nextcloud picture: the one that was approved.
+      let paths: string[] | null = null;
+      let etags: string[] | null = null;
+      if (ncPaths.length) {
+        try {
+          const root = await contentRoot(slug);
+          const files = [];
+          for (const p of ncPaths) files.push(await statFile(resolvePath(root, p)));
+          if (a.platforms.includes('instagram')) {
+            const notJpeg = files.filter((f) => f.type !== 'image/jpeg');
+            if (notJpeg.length) throw new ToolError(`Instagram takes JPEG only: ${notJpeg.map((f) => f.path).join(', ')}`);
+          }
+          paths = files.map((f) => f.path);
+          etags = files.map((f) => f.etag);
+        } catch (err) {
+          if (err instanceof MediaError) throw new ToolError(err.message);
+          throw err;
+        }
+      }
 
       const rows = [];
       for (const platform of [...new Set<string>(a.platforms)]) {
         const acct = await accountFor(slug, platform, a.linkedin_account);
         rows.push({
-          account_id: acct.id, kind: a.kind, caption: a.caption ?? null, media_urls: n ? media : null,
+          account_id: acct.id, kind: a.kind, caption: a.caption ?? null, media_urls: media.length ? media : null,
+          ...(paths ? { media_paths: paths, media_etags: etags } : {}),
           video_url: a.video_url ?? null, link: a.link ?? null, scheduled_at: when.toISOString(),
           approval_ref: a.approval_ref.trim(), dedupe_key: a.dedupe_key ? `${slug}/${a.dedupe_key}/${platform}` : null,
         });
