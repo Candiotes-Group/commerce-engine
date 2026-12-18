@@ -107,13 +107,13 @@ async function safeFailure(post: SocialPost, backTo: 'scheduled' | 'processing',
 }
 
 /**
- * Posts that name Nextcloud pictures (media_paths) get private one-hour links
+ * Posts that name Nextcloud or Drive pictures (media_paths) get private one-hour links
  * here, just before the network is asked to fetch them. Nothing goes public
  * in this step, so a failure is an ordinary safe retry.
  */
-async function prepareMedia(post: SocialPost) {
+async function prepareMedia(acct: SocialAccount, post: SocialPost) {
   if (!post.media_paths?.length) return;
-  const { urls, staged } = await stageMedia(post.id, post.media_paths, post.media_etags ?? []);
+  const { urls, staged } = await stageMedia(acct.client_slug, post.id, post.media_paths, post.media_etags ?? []);
   post.media_urls = urls;
   post.staged_paths = staged;
   await save(post.id, { staged_paths: staged });
@@ -147,7 +147,7 @@ async function publishOnce(acct: SocialAccount, post: SocialPost, timeLeft: () =
 
   if (acct.platform === 'facebook' || acct.platform === 'linkedin') {
     try {
-      await prepareMedia(post);
+      await prepareMedia(acct, post);
       const r = acct.platform === 'facebook' ? await fb.publish(acct, post) : await linkedin.publish(acct, post);
       await save(post.id, { status: 'posted', external_id: r.id, permalink: r.permalink, posted_at: new Date().toISOString(), last_error: null });
       return { outcome: 'posted', detail: r.permalink ?? r.id };
@@ -164,7 +164,7 @@ async function publishOnce(acct: SocialAccount, post: SocialPost, timeLeft: () =
   let containerId = post.container_id;
   try {
     if (!containerId) {
-      await prepareMedia(post);
+      await prepareMedia(acct, post);
       containerId = await ig.createContainer(acct, post);
       await save(post.id, { container_id: containerId });
     }

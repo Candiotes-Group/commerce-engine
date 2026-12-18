@@ -1,4 +1,5 @@
 import { getSupabase } from '../supabase';
+import { DRIVE_PREFIX, downloadDriveFile } from './drive';
 
 /**
  * Images straight from the Candiotes Group Nextcloud, so a post no longer
@@ -15,12 +16,15 @@ import { getSupabase } from '../supabase';
  * Nextcloud is read with a dedicated read-only user and an app password
  * (NEXTCLOUD_URL, NEXTCLOUD_USER, NEXTCLOUD_APP_PASSWORD). Nothing in
  * Nextcloud is ever shared publicly.
+ *
+ * Pictures can also come from the client's Google Drive posts folder (see
+ * drive.ts); those are stored as "drive:<file id>" and staged the same way.
  */
 
 export const MEDIA_BUCKET = 'social-media';
 const SIGNED_URL_SECONDS = 60 * 60;
-const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
-const IMAGE_TYPES = ['image/jpeg', 'image/png'];
+export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+export const IMAGE_TYPES = ['image/jpeg', 'image/png'];
 
 /** Something went wrong with a picture. status < 500 means retrying won't help. */
 export class MediaError extends Error {
@@ -71,7 +75,7 @@ export function resolvePath(root: string, path: string): string {
 
 const davUrl = (nc: NextcloudConfig, full: string) => `${nc.base}/${full.split('/').map(encodeURIComponent).join('/')}`;
 
-export interface FileInfo { path: string; etag: string; type: string; size: number }
+export interface FileInfo { path: string; etag: string; type: string; size: number; name?: string }
 
 /** Looks a file up without downloading it (used when a post is queued). */
 export async function statFile(full: string): Promise<FileInfo> {
@@ -121,17 +125,20 @@ async function download(full: string, approvedEtag: string): Promise<{ bytes: Ar
 }
 
 /**
- * Copies a post's approved Nextcloud pictures into the private bucket and
- * returns one-hour signed links, in the same order. Creates nothing public
- * on any social network, so a failure here is safe to retry.
+ * Copies a post's approved pictures (Nextcloud paths or "drive:<id>") into
+ * the private bucket and returns one-hour signed links, in the same order.
+ * Creates nothing public on any social network, so a failure here is safe
+ * to retry.
  */
-export async function stageMedia(postId: string, paths: string[], etags: string[]): Promise<{ urls: string[]; staged: string[] }> {
+export async function stageMedia(slug: string, postId: string, paths: string[], etags: string[]): Promise<{ urls: string[]; staged: string[] }> {
   if (paths.length !== etags.length) throw new MediaError('media_paths and media_etags do not match', 400);
   const store = getSupabase().storage.from(MEDIA_BUCKET);
   const urls: string[] = [];
   const staged: string[] = [];
   for (let i = 0; i < paths.length; i++) {
-    const { bytes, type } = await download(paths[i], etags[i]);
+    const { bytes, type } = paths[i].startsWith(DRIVE_PREFIX)
+      ? await downloadDriveFile(slug, paths[i], etags[i])
+      : await download(paths[i], etags[i]);
     const object = `${postId}/${i}.${type === 'image/png' ? 'png' : 'jpg'}`;
     const up = await store.upload(object, bytes, { contentType: type, upsert: true });
     if (up.error) throw new MediaError(`storage upload: ${up.error.message}`, 503);
