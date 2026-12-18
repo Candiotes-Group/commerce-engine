@@ -15,6 +15,10 @@
   },
   "rewrites": [
     {
+      "source": "/intake/:t",
+      "destination": "/api/intake?t=:t"
+    },
+    {
       "source": "/api/webhooks/meta",
       "destination": "/api/webhooks/whatsapp"
     },
