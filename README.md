@@ -61,6 +61,7 @@ api/social/health.ts                - daily social connection check + recent-pos
 api/mcp.ts                          - Claude connector (MCP) for the social publisher, one sign-in per client
 api/oauth/[action].ts               - OAuth sign-in for that connector (one function: Hobby plan allows 12)
 api/linkedin/[action].ts            - "Connect LinkedIn" for a client: LinkedIn sign-in start and callback
+api/intake.ts                       - new-client intake page at /intake/<link> (the 12th function: Hobby's limit)
 lib/                                 - shared code every webhook calls into
 supabase/schema.sql                  - run once in the Supabase SQL editor
 supabase/add-tracking-columns.sql    - run once, adds the columns the track button needs
@@ -73,10 +74,12 @@ supabase/social-connector.sql        - tables and functions for the Claude conne
 supabase/linkedin.sql                - LinkedIn sign-ins, ad accounts and ad change log; adds 'linkedin' to social_accounts
 supabase/dm-channels.sql             - Instagram DM / Messenger channels; adds conversations.channel and draft messages
 supabase/onboard-dm-channel.example.sql - copy, fill in, run per Instagram account or Facebook Page
+supabase/onboarding.sql              - new-client intake answers and onboarding stages
 docs/dm-bot.md                       - Instagram DMs and Messenger: modes, Meta setup, go-live
 docs/meta-connect.md                 - Connect a business's Facebook Page / Instagram to the shared Meta app
 docs/social-publisher.md             - social publisher: how it works and per-client Meta setup
 docs/linkedin.md                     - LinkedIn posting, statistics and ads: LinkedIn app setup and per-client connect
+docs/onboarding.md                   - new-client intake page, access by invite, and the agency's onboarding tools
 ```
 
 ## One-time setup
@@ -164,6 +167,12 @@ deletes posts, and checks the connection daily. See
 [docs/social-publisher.md](docs/social-publisher.md). Each client's Claude
 seat uses it through a custom connector with its own sign-in: see
 [docs/social-connector.md](docs/social-connector.md).
+
+## New-client onboarding
+
+New clients fill in a private intake page before their onboarding
+interview, and Candiotes Group tracks where each one stands from its own
+Claude seat. See [docs/onboarding.md](docs/onboarding.md).
 
 ## Local development
 

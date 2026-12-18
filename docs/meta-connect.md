@@ -27,6 +27,10 @@ a deliberate step (set `meta_app_id` to the agency app and clear
 
 ## Meta's callbacks
 
+These paths are rewritten (vercel.json) to the LinkedIn connect function,
+`/api/linkedin/meta?step=...`, to stay within Vercel Hobby's 12 functions;
+the code is in `lib/meta/http.ts`.
+
 | URL | Meta setting |
 | --- | --- |
 | `/api/meta/callback` | Facebook Login for Business > Valid OAuth Redirect URIs |

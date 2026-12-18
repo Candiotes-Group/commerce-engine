@@ -119,10 +119,44 @@ Setup, once:
 3. Vercel > Environment Variables: `NEXTCLOUD_URL`, `NEXTCLOUD_USER`,
    `NEXTCLOUD_APP_PASSWORD`. Redeploy.
 
+## Pictures from Google Drive
+
+Pictures can also come from a business's Google Drive posts folder
+(`drive_file_ids` on `schedule_post`, file ids or Drive links). This is the
+route for content made in Claude's cloud workspace, which can save to Drive
+but can't reach Nextcloud or this app.
+
+- **When queued:** each file must be in the business's Drive posts folder
+  (`social_media_roots.drive_folder_id`) or a subfolder of it, a JPEG or PNG
+  (JPEG for Instagram) and 8 MB or less. Its MD5 checksum is saved as the
+  approved version (stored as `drive:<id>` in `media_paths`).
+- **When due:** the folder check runs again, the file is downloaded and its
+  bytes must still match the approved checksum, or the post fails ("changed
+  after it was approved") and nothing is posted. This also protects a post
+  that was put in the queue without `schedule_post`. Staging, the one-hour
+  signed link and clean-up are the same as for Nextcloud.
+- `check_post_pictures` checks pictures before queueing, without posting.
+
+Setup, once:
+1. Google Cloud: create a project (or use one), enable the **Google Drive
+   API**, create a **service account** and a **JSON key** for it. It needs
+   no roles in the project.
+2. Vercel > Environment Variables: `GOOGLE_SERVICE_ACCOUNT_JSON` = the whole
+   key file. Redeploy.
+3. Drive: share each business's posts folder with the service account's
+   `client_email` as **Viewer**.
+4. Run `supabase/social-media-drive.sql`, then set
+   `social_media_roots.drive_folder_id` per business.
+
+If the Google Workspace blocks service account keys (organization policy
+`iam.disableServiceAccountKeyCreation`), an admin can allow it for this
+project, or the app can be moved to keyless sign-in with Vercel OIDC and
+Google workload identity federation (not built yet).
+
 ## Limits worth knowing
 
 - Instagram: 50-100 API posts per account per rolling 24 hours (Meta's
   docs give both); `social_accounts.quota_used` shows usage.
-- Images must be public HTTPS URLs or Nextcloud paths (see above); Instagram takes JPEG only.
+- Images must be public HTTPS URLs, Nextcloud paths or Drive files (see above); Instagram takes JPEG only.
 - Meta retires Graph API versions about two years after release. Bump
   `META_GRAPH_VERSION` when Meta's changelog says so.

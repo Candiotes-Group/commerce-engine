@@ -11,12 +11,17 @@
     },
     "api/webhooks/whatsapp.ts": {
       "maxDuration": 60
-    },
-    "api/meta/*.ts": {
-      "maxDuration": 60
     }
   },
   "rewrites": [
+    {
+      "source": "/api/meta/:step",
+      "destination": "/api/linkedin/meta?step=:step"
+    },
+    {
+      "source": "/intake/:t",
+      "destination": "/api/intake?t=:t"
+    },
     {
       "source": "/api/webhooks/meta",
       "destination": "/api/webhooks/whatsapp"

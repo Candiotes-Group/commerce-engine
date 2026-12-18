@@ -1,11 +1,12 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { baseUrl } from '../../lib/connector/oauth';
-import { parseSignedRequest } from '../../lib/meta/app';
-import { deletionStatus, finishConnect, forgetFacebookUser, recordDeletion, startUrl } from '../../lib/meta/connect';
+import { baseUrl } from '../connector/oauth';
+import { parseSignedRequest } from '../meta/app';
+import { deletionStatus, finishConnect, forgetFacebookUser, recordDeletion, startUrl } from '../meta/connect';
 
 /**
- * The shared agency Meta app's browser and callback endpoints (one function;
- * Vercel Hobby allows 12 per deployment).
+ * The shared agency Meta app's browser and callback endpoints. Served by the
+ * api/linkedin/[action].ts function (vercel.json rewrites /api/meta/:step to
+ * /api/linkedin/meta?step=:step) because Vercel Hobby allows 12 functions.
  *   GET  /api/meta/start?state=...         -> Facebook sign-in
  *   GET  /api/meta/callback?code&state     -> save the Pages shared, show them
  *   POST /api/meta/deauthorize             -> Meta: a person removed the app
@@ -15,8 +16,7 @@ import { deletionStatus, finishConnect, forgetFacebookUser, recordDeletion, star
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const str = (v: unknown) => (Array.isArray(v) ? String(v[0] ?? '') : v == null ? '' : String(v));
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
-  const action = str(req.query.action);
+export async function handleMeta(req: VercelRequest, res: VercelResponse, action: string) {
   const base = baseUrl(req);
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Frame-Options', 'DENY');
