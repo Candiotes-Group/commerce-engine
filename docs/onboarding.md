@@ -53,9 +53,8 @@ route.
    changed after sending, until onboarding moves past the intake.
 3. Candiotes Group checks the access really arrived, then marks each step
    verified with `onboarding_update`, and moves the client through the
-   stages: invited, intake_started, intake_submitted, access_checked,
-   interview_booked, interview_done, setup_built, client_pack_approved,
-   live, paused.
+   stages: invited, intake_started, intake_submitted, interview_done,
+   pack_sent, pack_approved, setup_done, test_week, live, paused.
 4. At handover or if the client leaves, `onboarding_delete_client` removes
    their answers and history.
 
