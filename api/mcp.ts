@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { baseUrl, clientForBearer, cors, resourceMetadataUrl, SCOPE } from '../lib/connector/oauth';
-import { ALL_TOOLS, callTool } from '../lib/connector/registry';
+import { callTool, toolsFor } from '../lib/connector/registry';
+import { isAgency } from '../lib/connector/onboarding-tools';
 
 /**
  * Remote MCP server (Streamable HTTP, stateless, JSON responses). Added to
@@ -52,7 +53,8 @@ async function handle(slug: string, m: any, base: string) {
           `Signed in as business "${slug}". Posts and deletes here go public on Instagram, Facebook and LinkedIn. ` +
           'Only schedule content the business owner approved, and only delete a live post the owner asked to remove; pass the approval reference each time. ' +
           'LinkedIn ad tools create everything as DRAFT; making anything ACTIVE or changing a budget spends money, so do it only with the owner\'s approval for that exact change. ' +
-          'Times are ISO 8601 with a timezone offset.',
+          'Times are ISO 8601 with a timezone offset.' +
+          (isAgency(slug) ? ' Onboarding tools hold prospective clients\' details: an intake link opens that client\'s page without a sign-in, so give it only to the person running this seat, never to anyone else.' : ''),
       });
     }
     case 'notifications/initialized':
@@ -61,7 +63,7 @@ async function handle(slug: string, m: any, base: string) {
     case 'ping':
       return ok({});
     case 'tools/list':
-      return ok({ tools: ALL_TOOLS.map(({ run, ...t }) => t) });
+      return ok({ tools: toolsFor(slug).map(({ run, ...t }) => t) });
     case 'tools/call':
       return ok(await callTool(slug, m.params?.name, m.params?.arguments ?? {}, { baseUrl: base }));
     default:

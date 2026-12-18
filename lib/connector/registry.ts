@@ -2,12 +2,18 @@ import { GraphError } from '../social/graph';
 import { AdsToolError } from '../linkedin/ads';
 import { TOOLS, ToolError, type Json, type Tool, type ToolContext } from './tools';
 import { LINKEDIN_TOOLS } from './linkedin-tools';
+import { isAgency, ONBOARDING_TOOLS } from './onboarding-tools';
 
 /** Every tool the connector serves: Instagram/Facebook/LinkedIn posting, then LinkedIn pages and ads. */
 export const ALL_TOOLS: Tool[] = [...TOOLS, ...LINKEDIN_TOOLS];
 
+/** The tools one signed-in business may see: agency businesses also get the onboarding tools. */
+export function toolsFor(slug: string): Tool[] {
+  return isAgency(slug) ? [...ALL_TOOLS, ...ONBOARDING_TOOLS] : ALL_TOOLS;
+}
+
 export async function callTool(slug: string, name: string, args: Json, ctx: ToolContext) {
-  const tool = ALL_TOOLS.find((t) => t.name === name);
+  const tool = toolsFor(slug).find((t) => t.name === name);
   if (!tool) return { isError: true, content: [{ type: 'text', text: `Unknown tool ${name}` }] };
   try {
     const result = await tool.run(slug, args ?? {}, ctx);
