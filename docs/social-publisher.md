@@ -137,21 +137,35 @@ but can't reach Nextcloud or this app.
   signed link and clean-up are the same as for Nextcloud.
 - `check_post_pictures` checks pictures before queueing, without posting.
 
-Setup, once:
-1. Google Cloud: create a project (or use one), enable the **Google Drive
-   API**, create a **service account** and a **JSON key** for it. It needs
-   no roles in the project.
-2. Vercel > Environment Variables: `GOOGLE_SERVICE_ACCOUNT_JSON` = the whole
-   key file. Redeploy.
-3. Drive: share each business's posts folder with the service account's
-   `client_email` as **Viewer**.
-4. Run `supabase/social-media-drive.sql`, then set
+Setup, once. Preferred: **keyless sign-in** (no key file exists, so none can
+leak, and it works where the Google organisation blocks service account keys,
+`iam.managed.disableServiceAccountKeyCreation`). The app swaps the Vercel
+OIDC token of each request for a short-lived token of a view-only service
+account (`lib/social/google-auth.ts`).
+
+1. Vercel > project > Settings > Security: switch on **Secure backend access
+   with OIDC federation**, issuer mode **Team**.
+2. Google Cloud (one project, e.g. "Belora posting app"): enable the **Google
+   Drive API**, **IAM Service Account Credentials API** and **Security Token
+   Service API**. Create a **service account** with no roles (no key).
+3. IAM & Admin > Workload Identity Federation > **Create pool** (id `vercel`)
+   with an **OpenID Connect (OIDC)** provider (id `vercel`):
+   - Issuer URL `https://oidc.vercel.com/<team slug>`
+   - Allowed audiences: `https://vercel.com/<team slug>`
+   - Attribute mapping: `google.subject` = `assertion.sub`
+4. Service account > Permissions > **Grant access**: principal
+   `principal://iam.googleapis.com/projects/<project number>/locations/global/workloadIdentityPools/vercel/subject/owner:<team slug>:project:<vercel project>:environment:production`,
+   role **Workload Identity User**.
+5. Vercel > Environment Variables (Production): `GCP_PROJECT_NUMBER`,
+   `GCP_WORKLOAD_IDENTITY_POOL_ID`, `GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID`,
+   `GCP_SERVICE_ACCOUNT_EMAIL`. Redeploy.
+6. Drive: share each business's posts folder with the service account's
+   email as **Viewer**.
+7. Run `supabase/social-media-drive.sql`, then set
    `social_media_roots.drive_folder_id` per business.
 
-If the Google Workspace blocks service account keys (organization policy
-`iam.disableServiceAccountKeyCreation`), an admin can allow it for this
-project, or the app can be moved to keyless sign-in with Vercel OIDC and
-Google workload identity federation (not built yet).
+Fallback: a JSON key instead of steps 1, 3, 4 and 5: put the whole key file in
+`GOOGLE_SERVICE_ACCOUNT_JSON`. It is used only when no `GCP_*` setting is set.
 
 ## Limits worth knowing
 
