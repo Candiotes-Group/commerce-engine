@@ -55,8 +55,9 @@ api/webhooks/shopify-fulfillment.ts - Shopify "fulfillments/create" or "orders/f
 api/orders/check-delivered.ts       - pg_cron: courier says delivered -> WhatsApp "order completed"
 api/track/[client]/[orderId].ts     - the "Track my order" button's destination (302 redirect)
 api/health.ts                       - GET /api/health sanity check
-api/social/run.ts                   - publish due Instagram/Facebook posts, carry out deletes (pg_cron)
-api/social/health.ts                - daily social connection check + recent-post sync (pg_cron)
+api/social/[action].ts              - pg_cron: run (publish due posts, carry out deletes), health (daily
+                                      connection check + recent-post sync), import (weekly plans from Drive)
+api/review.ts                       - approval page /review/<token> for weekly plan drafts, and its previews
 api/mcp.ts                          - Claude connector (MCP) for the social publisher, one sign-in per client
 api/oauth/[action].ts               - OAuth sign-in for that connector (one function: Hobby plan allows 12)
 api/linkedin/[action].ts            - "Connect LinkedIn" for a client: LinkedIn sign-in start and callback

@@ -3,6 +3,7 @@ import { runPublisher } from '../social/runner';
 import { runHealthCheck } from '../social/health';
 import { contentRoot, MediaError, resolvePath, statFile } from '../social/media';
 import { statDriveFile } from '../social/drive';
+import { shapeProblem } from '../social/rules';
 
 /**
  * The tools a client's Claude seat sees. Every one is scoped to the client
@@ -145,7 +146,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'schedule_post',
     title: 'Schedule a post',
-    description: 'Queues an APPROVED post to publish at a set time on Instagram, Facebook, LinkedIn or several. It goes public automatically at scheduled_at (checked every 5 minutes), so only call this after the business owner approved this exact content, and pass where that approval is recorded in approval_ref. Kinds: image (1 media URL), carousel (2-10 media URLs; LinkedIn up to 20, shown as a multi-image post), story (1 image URL or a video_url; not LinkedIn), reel (video_url, Instagram only), text (Facebook or LinkedIn: caption and/or link). Pictures come from one of: drive_file_ids (preferred: approved files in this business\'s Google Drive posts folder, by file id or Drive link), nextcloud_paths (approved files in this business\'s Nextcloud content folder, e.g. "week-2026-12-14/images/day-02.jpg") or media_urls (public HTTPS links). Only one of the three. With Drive or Nextcloud no public upload is needed, and the post is refused if a file changes after it was queued. Instagram images must be JPEG; LinkedIn takes JPEG, PNG or GIF up to 8 MB. Videos (reels, video stories) still need video_url. On LinkedIn, #words become hashtags. If the business has more than one LinkedIn Page/profile switched on, pass linkedin_account.',
+    description: 'Queues an APPROVED post to publish at a set time on Instagram, Facebook, LinkedIn or several. It goes public automatically at scheduled_at (checked every 5 minutes), so only call this after the business owner approved this exact content, and pass where that approval is recorded in approval_ref. (Weekly plans saved to Drive are approved on the approval page instead and need no schedule_post.) Kinds: image (1 picture), carousel (2-10 pictures; LinkedIn up to 20, shown as a multi-image post), story (1 picture or 1 video; not LinkedIn), reel (1 video; Instagram and Facebook), text (Facebook or LinkedIn: caption and/or link). Pictures come from one of: drive_file_ids (preferred: approved files in this business\'s Google Drive posts folder, by file id or Drive link), nextcloud_paths (approved files in this business\'s Nextcloud content folder, e.g. "week-2026-12-14/images/day-02.jpg") or media_urls (public HTTPS links). Only one of the three. Videos come from drive_video_id (preferred: an MP4 or MOV up to 50 MB in the Drive posts folder) or video_url (a public HTTPS link). With Drive or Nextcloud no public upload is needed, and the post is refused if a file changes after it was queued. Instagram images must be JPEG; LinkedIn takes JPEG, PNG or GIF up to 8 MB. On LinkedIn, #words become hashtags. If the business has more than one LinkedIn Page/profile switched on, pass linkedin_account.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -157,6 +158,7 @@ export const TOOLS: Tool[] = [
         nextcloud_paths: { type: 'array', items: { type: 'string' }, maxItems: 20, description: 'Pictures in this business\'s Nextcloud content folder, relative to it. Use instead of media_urls.' },
         drive_file_ids: { type: 'array', items: { type: 'string' }, maxItems: 20, description: 'Pictures in this business\'s Google Drive posts folder, as Drive file ids or links, in post order. Use instead of media_urls.' },
         video_url: { type: 'string' },
+        drive_video_id: { type: 'string', description: 'A video (MP4 or MOV, up to 50 MB) in this business\'s Google Drive posts folder, as a Drive file id or link. For reels and video stories; use instead of video_url.' },
         link: { type: 'string' },
         scheduled_at: { type: 'string', description: 'ISO 8601 with timezone offset, e.g. 2026-12-15T12:30:00+02:00' },
         approval_ref: { type: 'string', description: 'Where the owner\'s approval is recorded, e.g. "Approvals Log 014"' },
@@ -177,17 +179,9 @@ export const TOOLS: Tool[] = [
       const media: string[] = a.media_urls ?? [];
       if (![...media, ...(a.video_url ? [a.video_url] : []), ...(a.link ? [a.link] : [])].every(httpsUrl)) throw new ToolError('All URLs must be public https:// links.');
       const n = media.length || ncPaths.length || driveIds.length;
-      if (a.kind === 'image' && n !== 1) throw new ToolError('image needs exactly 1 media URL');
-      const onlyLinkedIn = a.platforms.every((p: string) => p === 'linkedin');
-      if (a.kind === 'carousel' && (n < 2 || n > (onlyLinkedIn ? 20 : 10))) throw new ToolError(`carousel needs 2 to ${onlyLinkedIn ? 20 : 10} media URLs`);
-      if (a.platforms.includes('linkedin') && !['text', 'image', 'carousel'].includes(a.kind)) throw new ToolError('LinkedIn takes text, image and carousel posts only.');
-      if (a.platforms.includes('linkedin') && a.kind !== 'text' && a.link) throw new ToolError('On LinkedIn a link goes on a text post (shown as a link card), not with pictures; put the link in the caption instead.');
-      if (a.kind === 'story' && !n && !a.video_url) throw new ToolError('story needs a media URL or video_url');
-      if (a.kind === 'reel' && !a.video_url) throw new ToolError('reel needs a video_url');
-      if (a.kind === 'reel' && a.platforms.includes('facebook')) throw new ToolError('Reels are Instagram only for now; post the Facebook version by hand.');
-      if (a.kind === 'text' && a.platforms.includes('instagram')) throw new ToolError('Instagram has no text-only posts.');
-      if (a.kind === 'text' && !a.caption && !a.link) throw new ToolError('text post needs a caption or link');
-      if ((ncPaths.length || driveIds.length) && a.kind === 'text') throw new ToolError('A text post takes no pictures.');
+      if (a.video_url && a.drive_video_id) throw new ToolError('Pass the video as drive_video_id or video_url, not both.');
+      const problem = shapeProblem({ platforms: a.platforms, kind: a.kind, caption: a.caption, pictures: n, video: !!(a.video_url || a.drive_video_id), link: a.link });
+      if (problem) throw new ToolError(problem);
 
       // Record the exact version of each Nextcloud or Drive picture: the one that was approved.
       let paths: string[] | null = null;
@@ -212,6 +206,16 @@ export const TOOLS: Tool[] = [
           throw err;
         }
       }
+      let video: { video_path: string; video_etag: string } | null = null;
+      if (a.drive_video_id) {
+        try {
+          const f = await statDriveFile(slug, a.drive_video_id, 'video');
+          video = { video_path: f.path, video_etag: f.etag };
+        } catch (err) {
+          if (err instanceof MediaError) throw new ToolError(err.message);
+          throw err;
+        }
+      }
 
       const rows = [];
       for (const platform of [...new Set<string>(a.platforms)]) {
@@ -219,6 +223,7 @@ export const TOOLS: Tool[] = [
         rows.push({
           account_id: acct.id, kind: a.kind, caption: a.caption ?? null, media_urls: media.length ? media : null,
           ...(paths ? { media_paths: paths, media_etags: etags } : {}),
+          ...(video ?? {}),
           video_url: a.video_url ?? null, link: a.link ?? null, scheduled_at: when.toISOString(),
           approval_ref: a.approval_ref.trim(), dedupe_key: a.dedupe_key ? `${slug}/${a.dedupe_key}/${platform}` : null,
         });
