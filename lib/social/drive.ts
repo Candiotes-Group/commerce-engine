@@ -1,6 +1,7 @@
 import { createHash, createSign } from 'node:crypto';
 import { getSupabase } from '../supabase';
 import { MediaError, IMAGE_TYPES, MAX_IMAGE_BYTES, type FileInfo } from './media';
+import { GoogleAuthError, keylessAccessToken, keylessConfig } from './google-auth';
 
 /**
  * Pictures from Google Drive, for posts whose pictures were saved to a Drive
@@ -8,8 +9,10 @@ import { MediaError, IMAGE_TYPES, MAX_IMAGE_BYTES, type FileInfo } from './media
  * this app directly).
  *
  * - The app signs in as a Google service account that has only been given
- *   view access to each client's posts folder (GOOGLE_SERVICE_ACCOUNT_JSON,
- *   drive.readonly scope). Nothing in Drive is ever shared publicly.
+ *   view access to each client's posts folder (drive.readonly scope). Nothing
+ *   in Drive is ever shared publicly. Preferred: keyless sign-in through
+ *   Vercel OIDC and a Google workload identity pool (google-auth.ts, GCP_*
+ *   settings). Fallback: a JSON key in GOOGLE_SERVICE_ACCOUNT_JSON.
  * - A post names Drive files by id. When it is queued we check the file sits
  *   in the client's folder (social_media_roots.drive_folder_id, directly or in
  *   a subfolder) and record its MD5 checksum: the version that was approved.
@@ -30,7 +33,7 @@ interface ServiceAccount { client_email: string; private_key: string; token_uri?
 
 function serviceAccount(): ServiceAccount {
   const raw = process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim();
-  if (!raw) throw new MediaError('Google Drive is not set up: GOOGLE_SERVICE_ACCOUNT_JSON is needed', 400);
+  if (!raw) throw new MediaError('Google Drive is not set up: set the GCP_* keyless settings (or GOOGLE_SERVICE_ACCOUNT_JSON)', 400);
   let sa: ServiceAccount;
   try { sa = JSON.parse(raw); } catch { throw new MediaError('GOOGLE_SERVICE_ACCOUNT_JSON is not valid JSON (paste the whole key file)', 400); }
   if (!sa?.client_email || !sa?.private_key) throw new MediaError('GOOGLE_SERVICE_ACCOUNT_JSON has no client_email or private_key', 400);
@@ -40,9 +43,20 @@ function serviceAccount(): ServiceAccount {
 let cached: { token: string; expires: number } | null = null;
 const b64url = (s: string | Buffer) => Buffer.from(s).toString('base64url');
 
-/** A short-lived read-only Drive token for the service account (signed JWT grant). */
+/** A short-lived read-only Drive token for the service account: keyless if set up, else a signed JWT grant. */
 async function accessToken(): Promise<string> {
   if (cached && cached.expires > Date.now() + 60_000) return cached.token;
+  let keyless;
+  try { keyless = keylessConfig(); } catch (err) { throw new MediaError((err as Error).message, 400); }
+  if (keyless) {
+    try {
+      cached = await keylessAccessToken(keyless, [SCOPE]);
+    } catch (err) {
+      if (err instanceof GoogleAuthError) throw new MediaError(err.message, err.status);
+      throw new MediaError(`Google keyless sign-in failed: ${(err as Error).message}`, 503);
+    }
+    return cached.token;
+  }
   const sa = serviceAccount();
   const tokenUri = sa.token_uri || 'https://oauth2.googleapis.com/token';
   const now = Math.floor(Date.now() / 1000);
