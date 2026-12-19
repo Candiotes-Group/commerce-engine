@@ -10,8 +10,8 @@ import type { SocialAccount } from './types';
  * posts into social_recent_media so an agent can find a post's id to
  * delete without calling Meta itself.
  *
- * Results land on the social_accounts row (last_check_*). Something outside
- * this app (a scheduled agent, or a person) reads those and raises the alarm.
+ * Results land on the social_accounts row (last_check_*), and
+ * api/social/health.ts sends an alert (lib/alerts.ts) for every failure.
  */
 export async function runHealthCheck(clientSlug?: string) {
   const db = getSupabase();

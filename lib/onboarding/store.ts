@@ -1,6 +1,7 @@
 import { getSupabase } from '../supabase';
 import { randomToken, sha256 } from '../connector/oauth';
 import { ALL_FIELDS, accessSteps, SECTIONS } from './questions';
+import { alert } from '../alerts';
 
 /** Reads and writes for onboarding_clients (supabase/onboarding.sql). Service role only. */
 
@@ -148,6 +149,14 @@ export async function saveIntake(row: OnboardingRow, answers: Record<string, str
   const { error } = await getSupabase().from('onboarding_clients').update(patch).eq('id', row.id);
   if (error) throw new Error(error.message);
   await logEvent(row.id, 'client', submit ? 'intake_sent' : 'intake_saved');
+  if (submit) {
+    await alert({
+      kind: 'intake_submitted', severity: 'info', client: row.slug,
+      key: `intake_submitted:${row.slug}:${now.slice(0, 13)}`,
+      title: `${row.business_name} sent their intake page`,
+      detail: 'Next: read the answers with onboarding_status, check the access they marked done, then book the interview.',
+    });
+  }
 }
 
 export async function updateClient(slug: string, change: {
