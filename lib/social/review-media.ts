@@ -1,9 +1,9 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { linkByToken, previewFile } from '../lib/social/review';
-import { driveRange } from '../lib/social/drive';
+import { linkByToken, previewFile } from './review';
+import { driveRange } from './drive';
 
 /**
- * Previews for the approval page: streams a post's picture or video from
+ * Previews for the approval page (served by api/review.ts when the query has f=): streams a post's picture or video from
  * Drive to the person holding the page's link. Sends at most ~4 MB per
  * response (the limit of one function response); browsers fetch videos in
  * parts with Range requests, so longer videos still play.
@@ -12,7 +12,7 @@ import { driveRange } from '../lib/social/drive';
 const CHUNK = 4 * 1024 * 1024 - 64 * 1024;
 const str = (v: unknown) => (Array.isArray(v) ? String(v[0] ?? '') : v == null ? '' : String(v));
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
+export async function previewHandler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');

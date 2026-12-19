@@ -14,9 +14,6 @@
     },
     "api/review.ts": {
       "maxDuration": 60
-    },
-    "api/review-media.ts": {
-      "maxDuration": 30
     }
   },
   "rewrites": [

@@ -1,11 +1,14 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { approve, decline, linkByToken, loadGroups, unapprove } from '../lib/social/review';
 import { messagePage, reviewPage } from '../lib/social/review-page';
+import { previewHandler } from '../lib/social/review-media';
 
 /**
  * The approval page for a business's weekly posts, served at /review/<token>
  * (rewrite in vercel.json). The token is the only key: only its hash is
  * stored, and it can be closed or replaced (social_review_links).
+ * The same function serves the page's picture and video previews
+ * (/api/review?t=&p=&f=), since Vercel Hobby allows 12 functions.
  * See docs/social-publisher.md, "Weekly plans and the approval page".
  */
 
@@ -30,6 +33,7 @@ function sameOrigin(req: VercelRequest): boolean {
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (req.method === 'GET' && req.query.f !== undefined) return previewHandler(req, res);
   headers(res);
   if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).setHeader('Allow', 'GET, POST').end();
   const token = str(req.query.t);

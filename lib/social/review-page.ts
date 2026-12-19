@@ -15,7 +15,7 @@ const STATE: Record<ReviewGroup['status'], string> = {
 };
 
 function media(tok: string, r: ReviewRow): string {
-  const src = (which: string) => `/api/review-media?t=${encodeURIComponent(tok)}&p=${encodeURIComponent(r.id)}&f=${which}`;
+  const src = (which: string) => `/api/review?t=${encodeURIComponent(tok)}&p=${encodeURIComponent(r.id)}&f=${which}`;
   const out: string[] = [];
   if (r.video_path) out.push(`<video controls playsinline preload="metadata" src="${src('v')}"></video>`);
   (r.media_paths ?? []).forEach((_, i) => out.push(`<img loading="lazy" alt="Picture ${i + 1}" src="${src(String(i))}">`));
