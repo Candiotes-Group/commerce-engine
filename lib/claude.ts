@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { alert, maskId } from './alerts';
 
 let client: Anthropic | null = null;
 
@@ -24,9 +25,16 @@ const FALLBACK_REPLY =
  * brand voice, product knowledge and rules (built per-client, same shape as
  * the Belora Client Pack); history is that one customer's own thread only.
  */
+export interface ReplyContext {
+  client: string;
+  channel: string;
+  customerId: string;
+}
+
 export async function getBotReply(
   systemPrompt: string,
-  history: ChatMessage[]
+  history: ChatMessage[],
+  ctx?: ReplyContext
 ): Promise<string> {
   const anthropic = getClaude();
   const model = process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5';
@@ -43,9 +51,22 @@ export async function getBotReply(
     if (textBlock && 'text' in textBlock && textBlock.text.trim()) {
       return textBlock.text.trim();
     }
+    await fallbackAlert(ctx, 'Claude gave an empty answer');
     return FALLBACK_REPLY;
   } catch (err) {
     console.error('Claude call failed', err);
+    await fallbackAlert(ctx, (err as Error).message);
     return FALLBACK_REPLY;
   }
+}
+
+/** The customer has just been told "a member of our team will follow up", so a person has to. */
+async function fallbackAlert(ctx: ReplyContext | undefined, reason: string) {
+  await alert({
+    kind: 'bot_reply_failed',
+    client: ctx?.client,
+    key: `bot_reply_failed:${ctx?.client ?? '-'}:${ctx?.channel ?? '-'}:${ctx?.customerId ?? '-'}`,
+    title: `A customer on ${ctx?.channel ?? 'a chat channel'} was told the team will follow up`,
+    detail: `The bot could not answer (${reason.slice(0, 200)}). Customer ${maskId(ctx?.customerId)}: reply to them from the inbox.`,
+  });
 }

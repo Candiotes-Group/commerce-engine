@@ -4,6 +4,7 @@ import {
   recentEvents, replaceLink, SLUG_RE, STAGES, summary, updateClient, type Stage,
 } from '../onboarding/store';
 import { accessSteps } from '../onboarding/questions';
+import { ADDON_CODES, getClientPlan, PLAN_CODES, setClientPlan, type PlanCode } from '../plans';
 
 /**
  * Agency-only tools: new-client onboarding (intake links and where each
@@ -45,6 +46,31 @@ function cleanSteps(v: unknown): string[] {
   return v as string[];
 }
 
+const planProps = {
+  plan: { type: 'string', enum: PLAN_CODES.filter((p) => p !== 'internal'), description: 'Essentials R2 450, Growth R5 700 or Scale from R8 450 a month (website prices). Decides what the app switches on for them.' },
+  addons: { type: 'array', items: { type: 'string', enum: [...ADDON_CODES] }, description: 'Add-ons on top of the plan' },
+  price_type: { type: 'string', enum: ['full', 'founding'], description: 'full = list price; founding = launch price for founding clients' },
+  monthly_price_zar: { type: 'number', minimum: 0, description: 'What they actually pay a month, only if it differs from the list price' },
+};
+
+async function savePlan(slug: string, a: Json): Promise<unknown> {
+  if (a.plan === undefined) {
+    if (a.addons !== undefined || a.price_type !== undefined || a.monthly_price_zar !== undefined) {
+      const current = await getClientPlan(slug);
+      if (!current || current === 'unavailable') throw new ToolError('Give a plan as well: this client has none yet.');
+      a = { ...a, plan: current.plan_code };
+    } else return undefined;
+  }
+  if (!(PLAN_CODES as readonly string[]).includes(a.plan) || a.plan === 'internal') throw new ToolError('plan must be essentials, growth or scale.');
+  await setClientPlan(slug, {
+    plan_code: a.plan as PlanCode,
+    addons: Array.isArray(a.addons) ? a.addons : undefined,
+    price_type: a.price_type,
+    monthly_price_zar: typeof a.monthly_price_zar === 'number' ? a.monthly_price_zar : null,
+  });
+  return getClientPlan(slug);
+}
+
 const LINK_NOTE = 'This link opens the client\'s intake page without a sign-in, so send it only to the business owner, yourself. It is shown once (only its hash is kept) and works for 30 days; onboarding_new_intake_link replaces it.';
 
 export const ONBOARDING_TOOLS: Tool[] = [
@@ -75,6 +101,7 @@ export const ONBOARDING_TOOLS: Tool[] = [
       track: { type: 'string', enum: ['remote', 'in_person'] },
       modules: { type: 'array', items: { type: 'string', enum: [...MODULES] }, description: 'Modules discussed so far (core is always on)' },
       agency_notes: { type: 'string', maxLength: 2000, description: 'Candiotes Group\'s own notes; never shown to the client' },
+      ...planProps,
     }, ['slug', 'business_name']),
     annotations: WRITE,
     async run(_agency, a, ctx) {
@@ -85,7 +112,8 @@ export const ONBOARDING_TOOLS: Tool[] = [
         owner_name: a.owner_name ? String(a.owner_name).slice(0, 80) : undefined,
         track: a.track, modules: cleanModules(a.modules), agency_notes: a.agency_notes,
       });
-      return { added: row.slug, intake_url: intakeUrl(ctx.baseUrl, token), expires: row.intake_expires_at, note: LINK_NOTE };
+      const plan = await savePlan(row.slug, a);
+      return { added: row.slug, plan, intake_url: intakeUrl(ctx.baseUrl, token), expires: row.intake_expires_at, note: LINK_NOTE };
     },
   },
   {
@@ -103,7 +131,7 @@ export const ONBOARDING_TOOLS: Tool[] = [
   {
     name: 'onboarding_update',
     title: 'Onboarding: move a client on',
-    description: 'Records progress for one client: a new stage, access steps Candiotes Group has checked (or unchecked), modules, owner name or notes, or closing the intake link. Stages: ' + STAGES.join(', ') + '. Changes nothing outside this onboarding record.',
+    description: 'Records progress for one client: a new stage, access steps Candiotes Group has checked (or unchecked), modules, plan and add-ons, owner name or notes, or closing the intake link. Stages: ' + STAGES.join(', ') + '. Apart from the plan (client_plans), changes nothing outside this onboarding record.',
     inputSchema: obj({
       slug: slugProp,
       stage: { type: 'string', enum: [...STAGES] },
@@ -113,6 +141,7 @@ export const ONBOARDING_TOOLS: Tool[] = [
       owner_name: { type: 'string', maxLength: 80 },
       agency_notes: { type: 'string', maxLength: 2000 },
       close_link: { type: 'boolean', description: 'Stop the intake link working (answers stay)' },
+      ...planProps,
     }, ['slug']),
     annotations: WRITE,
     async run(_agency, a) {
@@ -124,7 +153,8 @@ export const ONBOARDING_TOOLS: Tool[] = [
         owner_name: a.owner_name, agency_notes: a.agency_notes, close_link: a.close_link === true,
       });
       if (!row) throw new ToolError('No client in onboarding with that short name.');
-      return summary(row);
+      const plan = await savePlan(row.slug, a);
+      return plan ? { ...summary(row), plan } : summary(row);
     },
   },
   {

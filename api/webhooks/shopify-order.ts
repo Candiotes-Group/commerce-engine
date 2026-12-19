@@ -4,6 +4,8 @@ import { getClientBySlug } from '../../lib/clients';
 import { getSupabase } from '../../lib/supabase';
 import { sendWhatsAppTemplate } from '../../lib/whatsapp';
 import { toWhatsAppNumber } from '../../lib/phone';
+import { alert } from '../../lib/alerts';
+import { clientHas } from '../../lib/plans';
 import { formatAmount } from '../../lib/money';
 
 /**
@@ -37,7 +39,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Logged so a wrong shopify_webhook_secret shows up in the Vercel logs
     // instead of every order silently getting no message.
     console.error(`shopify-order webhook: invalid signature for client ${slug} (check shopify_webhook_secret)`);
+    await alert({
+      kind: 'bad_signature',
+      client: slug,
+      key: `bad_signature:shopify-order:${slug}`,
+      title: 'Shopify order messages are being refused: the webhook signature did not match',
+      detail: 'Check clients.shopify_webhook_secret against the signing secret in Shopify (Settings > Notifications > Webhooks). Until it matches, customers get no order confirmation.',
+    });
     res.status(401).send('Invalid signature');
+    return;
+  }
+
+  // WhatsApp order messages are part of the customer assistant (Growth and Scale).
+  if (!(await clientHas(slug, 'customer_assistant', 'A WhatsApp order confirmation'))) {
+    res.status(200).send('OK');
     return;
   }
 
@@ -50,6 +65,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       order?.customer?.phone || order?.phone || order?.shipping_address?.phone || order?.billing_address?.phone;
     if (!rawPhone) {
       console.error('Order has no phone number, cannot WhatsApp it', order?.id);
+      await alert({
+        kind: 'order_missing_phone', severity: 'info', client: slug,
+        key: `order_missing_phone:${slug}:${order?.id}`,
+        title: `Order ${order?.name ?? order?.id} has no phone number, so no WhatsApp confirmation went out`,
+      });
       res.status(200).send('OK');
       return;
     }
@@ -57,6 +77,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (!client.order_confirmation_template) {
       console.error('No order_confirmation_template configured for client', slug);
+      await alert({
+        kind: 'order_setup_missing', client: slug, key: `order_setup_missing:${slug}:order_confirmation`,
+        title: 'Orders are coming in but no WhatsApp confirmation is set up',
+        detail: 'clients.order_confirmation_template is empty for this client.',
+      });
       res.status(200).send('OK');
       return;
     }
@@ -131,6 +156,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.status(200).send('OK');
   } catch (err) {
     console.error('shopify-order webhook error', err);
+    await alert({
+      kind: 'order_message_failed', client: slug,
+      key: `order_message_failed:${slug}:confirmation:${(err as Error).message.slice(0, 40)}`,
+      title: 'An order confirmation WhatsApp could not be sent',
+      detail: `${(err as Error).message.slice(0, 300)}`,
+    });
     res.status(200).send('OK');
   }
 }

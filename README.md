@@ -4,17 +4,16 @@ Candiotes Group's multi-tenant WhatsApp commerce bot. One deployment, one
 database, every client (Belora first) added as a row of config — not as a
 new deployment or a new codebase.
 
-**This repo is public on purpose.** Vercel's free Hobby plan doesn't support
-connecting to a *private* repo owned by a GitHub organisation — that
-combination silently breaks auto-deploy on every push, which is how we found
-this out. Keeping the repo public avoids paying for Vercel Pro. This is safe
-because no real credential ever belongs in this repo: `.env.example` holds
-only empty placeholders, and every actual secret (WhatsApp tokens, the Meta
-app secret, Supabase keys, Shopify webhook secrets) lives in Vercel
-environment variables and the Supabase `clients` table, set directly in
-their dashboards — never committed, never pasted into a file here. Keep it
-that way; the SQL templates in `supabase/` are examples for the same reason.
-If the repo ever needs to go private again, budget for Vercel Pro first.
+**This repo is to be private.** It is public only until the Vercel team
+moves to Pro: on Vercel's free Hobby plan a private repo owned by a GitHub
+organisation stops auto-deploying, and Hobby allows only 12 functions.
+Either way, no real credential ever belongs in this repo: `.env.example`
+holds only empty placeholders, and every actual secret (WhatsApp tokens,
+the Meta app secret, Supabase keys, Shopify webhook secrets) lives in
+Vercel environment variables and the Supabase tables, set directly in
+their dashboards, never committed and never pasted into a file here. The
+SQL templates in `supabase/` are examples for the same reason, and no real
+customer phone number or client detail belongs in code comments or docs.
 
 ## What it does
 
@@ -76,6 +75,10 @@ supabase/linkedin.sql                - LinkedIn sign-ins, ad accounts and ad cha
 supabase/dm-channels.sql             - Instagram DM / Messenger channels; adds conversations.channel and draft messages
 supabase/onboard-dm-channel.example.sql - copy, fill in, run per Instagram account or Facebook Page
 supabase/onboarding.sql              - new-client intake answers and onboarding stages
+supabase/social-media-nextcloud.sql  - pictures for the publisher from Nextcloud
+supabase/social-media-drive.sql      - pictures for the publisher from Google Drive
+supabase/alerts.sql                  - alerts to Candiotes Group (lib/alerts.ts)
+supabase/plans.sql                   - plans, add-ons and each client's plan (lib/plans.ts)
 docs/dm-bot.md                       - Instagram DMs and Messenger: modes, Meta setup, go-live
 docs/social-publisher.md             - social publisher: how it works and per-client Meta setup
 docs/linkedin.md                     - LinkedIn posting, statistics and ads: LinkedIn app setup and per-client connect
@@ -89,8 +92,11 @@ docs/onboarding.md                   - new-client intake page, access by invite,
 - Open your Supabase project > SQL Editor > New query
 - Paste and run `supabase/schema.sql`
 - That creates `clients`, `conversations`, `messages`, `orders`
-- Also paste and run `supabase/add-tracking-columns.sql` (adds `orders.order_status_url`
-  and `orders.tracking_url`, used by the "Track my order" template button below)
+- Then run, in this order: `add-tracking-columns.sql`, `order-delivered.sql`,
+  `dm-channels.sql`, `social-publisher.sql`, `social-connector.sql`,
+  `social-media-nextcloud.sql`, `social-media-drive.sql`, `linkedin.sql`,
+  `onboarding.sql`, `alerts.sql`, `plans.sql`. Each feature's doc in `docs/`
+  says what its file needs first (for example Vault secrets for pg_cron).
 
 ### 2. Vercel
 
@@ -159,6 +165,30 @@ where client_id = (select id from clients where slug = 'belora')
 ```
 
 Set it back to `'bot'` to hand it back.
+
+## Alerts
+
+When something needs a person (a customer got no reply or was told "a
+member of our team will follow up", an order message failed, a post may or
+may not have gone live, a daily connection check failed, a webhook
+signature didn't match, a new client sent their intake page),
+`lib/alerts.ts` records it in the `alerts` table and sends it to Nextcloud
+Talk and/or email, whichever is set up in Vercel (see `.env.example`). The
+same problem is sent at most once every 6 hours. Run `supabase/alerts.sql`
+once. Alerts never carry customer message text or whole phone numbers.
+
+## Plans
+
+Each client is on Essentials, Growth or Scale (prices and contents as on
+the website and in the pricing and quote builder), plus add-ons, in the
+`client_plans` table (`supabase/plans.sql`). The app enforces it: the
+WhatsApp, Instagram and Messenger assistant and the WhatsApp order messages
+need Growth or Scale; the connector's posting tools need content; the
+LinkedIn ad tools need ads. A client with no plan gets none of those, so
+give every new client a plan (the agency's `onboarding_add_client` and
+`onboarding_update` tools take one). Candiotes Group and Belora are on the
+`internal` plan, which has everything. The agents' side of the same plans
+is `agency-engine/core/plans.md`.
 
 ## Social publisher
 
