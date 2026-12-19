@@ -10,7 +10,7 @@ export function normalizePhone(phone: string): string {
 /**
  * The number in the international form the WhatsApp Cloud API needs
  * (country code, digits only). Shopify checkouts often hold a local South
- * African number such as 083 654 7324, which WhatsApp cannot deliver to as
+ * African number such as 0XX XXX XXXX (10 digits starting with 0), which WhatsApp cannot deliver to as
  * is, so a 10-digit number starting with 0 gets the default country code
  * in place of the 0. Numbers that already carry a country code (with + or
  * 00, or starting 27) are kept as they are.

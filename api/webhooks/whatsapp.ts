@@ -9,6 +9,8 @@ import {
 import { getBotReply } from '../../lib/claude';
 import { sendWhatsAppText } from '../../lib/whatsapp';
 import { handleDmWebhook, isDmPayload } from '../../lib/dm/handler';
+import { alert, maskId } from '../../lib/alerts';
+import { clientHas } from '../../lib/plans';
 
 /**
  * One shared endpoint for every client. Meta's apps (one per client, or one
@@ -74,14 +76,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const client = await getClientByPhoneNumberId(phoneNumberId);
     if (!client) {
-      console.error('No client configured for phone_number_id', phoneNumberId);
+      await alert({
+        kind: 'unknown_number',
+        key: `unknown_number:${phoneNumberId}`,
+        title: 'WhatsApp messages are arriving for a number no client is set up for',
+        detail: `Phone number id ${phoneNumberId}. Customers on it get no reply until it is added to the clients table (or the client is marked active).`,
+      });
       res.status(200).send('EVENT_RECEIVED');
       return;
     }
 
     const signature = req.headers['x-hub-signature-256'] as string | undefined;
     if (!verifyMetaSignature(rawBody, signature, client.meta_app_secret)) {
-      console.error('Invalid webhook signature for client', client.slug);
+      await alert({
+        kind: 'bad_signature',
+        client: client.slug,
+        key: `bad_signature:whatsapp:${client.slug}`,
+        title: 'WhatsApp messages were ignored because their signature did not match',
+        detail: 'Check clients.meta_app_secret against the Meta app that sends this number\'s webhooks. Until it matches, customers get no reply.',
+      });
       res.status(200).send('EVENT_RECEIVED');
       return;
     }
@@ -111,10 +124,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const isNew = await saveMessage(conversation.id, 'customer', text, msg.id);
       if (!isNew) continue;
 
-      if (conversation.status === 'human') {
-        // A human has already taken this conversation over — stay silent.
+      if (conversation.status !== 'bot') {
+        // A human has taken this conversation over (or it was closed): stay silent.
         continue;
       }
+
+      // The assistant is part of Growth and Scale (supabase/plans.sql).
+      if (!(await clientHas(client.slug, 'customer_assistant', 'A WhatsApp bot reply'))) continue;
 
       const history = await getRecentMessages(conversation.id);
       const claudeHistory = history.map((m) => ({
@@ -122,8 +138,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         content: m.content,
       }));
 
-      const reply = await getBotReply(client.system_prompt, claudeHistory);
-      await sendWhatsAppText(client.whatsapp_phone_number_id, client.whatsapp_access_token, from, reply);
+      const reply = await getBotReply(client.system_prompt, claudeHistory, {
+        client: client.slug, channel: 'WhatsApp', customerId: from,
+      });
+      try {
+        await sendWhatsAppText(client.whatsapp_phone_number_id, client.whatsapp_access_token, from, reply);
+      } catch (err) {
+        await saveMessage(conversation.id, 'draft', `[not sent: ${(err as Error).message.slice(0, 200)}]\n${reply}`);
+        await alert({
+          kind: 'bot_send_failed',
+          client: client.slug,
+          key: `bot_send_failed:${client.slug}:whatsapp:${from}`,
+          title: 'A WhatsApp customer got no reply: the send failed',
+          detail: `Customer ${maskId(from)}. ${(err as Error).message.slice(0, 300)}. The reply is saved as a draft; answer them from the inbox.`,
+        });
+        continue;
+      }
       await saveMessage(conversation.id, 'bot', reply);
     }
 

@@ -9,6 +9,8 @@ import {
 } from '../conversations';
 import { getDmChannel, type DmChannel, type DmChannelKind } from './channels';
 import { sendDm } from './send';
+import { alert, maskId } from '../alerts';
+import { clientHas } from '../plans';
 
 /**
  * Instagram DMs and Facebook Messenger. Meta sends both to the same webhook
@@ -29,13 +31,24 @@ export async function handleDmWebhook(payload: any, rawBody: Buffer, signature: 
     const accountId = String(entry.id ?? '');
     const dm = await getDmChannel(channel, accountId);
     if (!dm) {
-      console.error(`dm webhook: no dm_channels row for ${channel} ${accountId}`);
+      await alert({
+        kind: 'dm_channel_missing',
+        key: `dm_channel_missing:${channel}:${accountId}`,
+        title: `${channel === 'instagram' ? 'Instagram' : 'Messenger'} messages are arriving for an account with no channel set up`,
+        detail: `Account id ${accountId}. Add a dm_channels row (supabase/onboard-dm-channel.example.sql) or remove the webhook subscription.`,
+      });
       continue;
     }
 
     const secret = dm.meta_app_secret || dm.client.meta_app_secret;
     if (!verifyMetaSignature(rawBody, signature, secret)) {
-      console.error(`dm webhook: invalid signature for ${dm.client.slug} ${channel} (check dm_channels.meta_app_secret)`);
+      await alert({
+        kind: 'bad_signature',
+        client: dm.client.slug,
+        key: `bad_signature:${channel}:${dm.client.slug}`,
+        title: `${channel === 'instagram' ? 'Instagram' : 'Messenger'} messages were ignored because their signature did not match`,
+        detail: 'Check dm_channels.meta_app_secret (or clients.meta_app_secret) against the Meta app that sends these webhooks.',
+      });
       continue;
     }
 
@@ -81,8 +94,12 @@ async function handleEvent(dm: DmChannel, event: any): Promise<void> {
 
   if (conversation.status !== 'bot') return; // a person has this thread
   if (dm.mode === 'off' || !dm.system_prompt) return;
+  if (!(await clientHas(dm.client.slug, 'customer_assistant', `A ${dm.channel} bot reply`))) return;
 
-  const reply = await getBotReply(dm.system_prompt, await history(conversation.id));
+  const channelName = dm.channel === 'instagram' ? 'Instagram' : 'Messenger';
+  const reply = await getBotReply(dm.system_prompt, await history(conversation.id), {
+    client: dm.client.slug, channel: channelName, customerId,
+  });
 
   const send = dm.mode === 'live' || (dm.mode === 'test' && dm.test_sender_ids.includes(customerId));
   if (!send) {
@@ -101,6 +118,13 @@ async function handleEvent(dm: DmChannel, event: any): Promise<void> {
     // has no stored id and hands the thread to a person: the safe side to fail on.
     console.error(`dm send failed for ${dm.client.slug} ${dm.channel}`, err);
     await saveMessage(conversation.id, 'draft', `[not sent: ${(err as Error).message.slice(0, 200)}]\n${reply}`);
+    await alert({
+      kind: 'bot_send_failed',
+      client: dm.client.slug,
+      key: `bot_send_failed:${dm.client.slug}:${dm.channel}:${(err as Error).message.slice(0, 40)}`,
+      title: `A ${channelName} customer got no reply: the send failed`,
+      detail: `Customer ${maskId(customerId)}. ${(err as Error).message.slice(0, 300)}. The reply is saved as a draft; answer them from the inbox.`,
+    });
     return;
   }
 }

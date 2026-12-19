@@ -4,6 +4,8 @@ import { getSupabase } from '../../lib/supabase';
 import { sendWhatsAppTemplate } from '../../lib/whatsapp';
 import { getTcgTracking, tcgApiKeyFor } from '../../lib/courier/tcg';
 import type { ClientConfig } from '../../lib/clients';
+import { alert } from '../../lib/alerts';
+import { clientHas } from '../../lib/plans';
 
 /**
  * POST /api/orders/check-delivered, called by pg_cron (see
@@ -36,9 +38,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const since = new Date(Date.now() - LOOKBACK_DAYS * 86400_000).toISOString();
 
   for (const client of (clients ?? []) as Array<ClientConfig & { order_completed_template: string }>) {
+    if (!(await clientHas(client.slug, 'customer_assistant', 'A WhatsApp "order completed" message'))) continue;
     const apiKey = tcgApiKeyFor(client.slug);
     if (!apiKey) {
       console.error(`check-delivered: no Courier Guy API key set for client ${client.slug}`);
+      await alert({
+        kind: 'order_setup_missing', client: client.slug, key: `order_setup_missing:${client.slug}:tcg_key`,
+        title: '"Order completed" messages are switched on but there is no Courier Guy API key',
+        detail: `Set TCG_API_KEY_${client.slug.toUpperCase().replace(/-/g, '_')} in Vercel.`,
+      });
       continue;
     }
 
@@ -94,6 +102,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         results.push({ client: client.slug, order: order.shopify_order_id, outcome: 'completed message sent' });
       } catch (err) {
         console.error(`check-delivered: order ${order.shopify_order_id} for ${client.slug} failed`, err);
+        await alert({
+          kind: 'order_message_failed', client: client.slug,
+          key: `order_message_failed:${client.slug}:completed:${order.shopify_order_id}`,
+          title: `The "order completed" check failed for order ${order.order_name ?? order.shopify_order_id}`,
+          detail: `${(err as Error).message.slice(0, 300)}`,
+        });
         results.push({ client: client.slug, order: order.shopify_order_id, outcome: 'error' });
       }
     }

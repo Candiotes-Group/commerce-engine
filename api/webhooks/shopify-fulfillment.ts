@@ -4,6 +4,8 @@ import { getClientBySlug } from '../../lib/clients';
 import { getSupabase } from '../../lib/supabase';
 import { sendWhatsAppTemplate } from '../../lib/whatsapp';
 import { toWhatsAppNumber } from '../../lib/phone';
+import { alert } from '../../lib/alerts';
+import { clientHas } from '../../lib/plans';
 
 /**
  * Shopify "fulfillments/create" or "orders/fulfilled" webhook — fires when an order ships.
@@ -35,7 +37,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Logged so a wrong shopify_webhook_secret shows up in the Vercel logs
     // instead of every order silently getting no message.
     console.error(`shopify-fulfillment webhook: invalid signature for client ${slug} (check shopify_webhook_secret)`);
+    await alert({
+      kind: 'bad_signature',
+      client: slug,
+      key: `bad_signature:shopify-fulfillment:${slug}`,
+      title: 'Shopify order messages are being refused: the webhook signature did not match',
+      detail: 'Check clients.shopify_webhook_secret against the signing secret in Shopify (Settings > Notifications > Webhooks). Until it matches, customers get no shipping update.',
+    });
     res.status(401).send('Invalid signature');
+    return;
+  }
+
+  // WhatsApp order messages are part of the customer assistant (Growth and Scale).
+  if (!(await clientHas(slug, 'customer_assistant', 'A WhatsApp shipping update'))) {
+    res.status(200).send('OK');
     return;
   }
 
@@ -80,6 +95,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const rawPhone: string | undefined = fulfillment?.destination?.phone || orderRow?.customer_phone || undefined;
     if (!rawPhone) {
       console.error('Fulfillment has no phone number, cannot WhatsApp it', fulfillment?.order_id);
+      await alert({
+        kind: 'order_missing_phone', severity: 'info', client: slug,
+        key: `order_missing_phone:${slug}:${fulfillment?.order_id}`,
+        title: `Order ${orderName ?? fulfillment?.order_id} shipped, but has no phone number, so no WhatsApp shipping update went out`,
+      });
       res.status(200).send('OK');
       return;
     }
@@ -87,6 +107,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (!client.shipping_update_template) {
       console.error('No shipping_update_template configured for client', slug);
+      await alert({
+        kind: 'order_setup_missing', client: slug, key: `order_setup_missing:${slug}:shipping_update`,
+        title: 'Orders are shipping but no WhatsApp shipping update is set up',
+        detail: 'clients.shipping_update_template is empty for this client.',
+      });
       res.status(200).send('OK');
       return;
     }
@@ -145,6 +170,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.status(200).send('OK');
   } catch (err) {
     console.error('shopify-fulfillment webhook error', err);
+    await alert({
+      kind: 'order_message_failed', client: slug,
+      key: `order_message_failed:${slug}:shipping:${(err as Error).message.slice(0, 40)}`,
+      title: 'A shipping update WhatsApp could not be sent',
+      detail: `${(err as Error).message.slice(0, 300)}`,
+    });
     res.status(200).send('OK');
   }
 }
