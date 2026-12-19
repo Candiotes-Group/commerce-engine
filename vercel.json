@@ -15,6 +15,10 @@
   },
   "rewrites": [
     {
+      "source": "/api/meta/:step",
+      "destination": "/api/linkedin/meta?step=:step"
+    },
+    {
       "source": "/intake/:t",
       "destination": "/api/intake?t=:t"
     },

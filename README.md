@@ -76,6 +76,7 @@ supabase/dm-channels.sql             - Instagram DM / Messenger channels; adds c
 supabase/onboard-dm-channel.example.sql - copy, fill in, run per Instagram account or Facebook Page
 supabase/onboarding.sql              - new-client intake answers and onboarding stages
 docs/dm-bot.md                       - Instagram DMs and Messenger: modes, Meta setup, go-live
+docs/meta-connect.md                 - Connect a business's Facebook Page / Instagram to the shared Meta app
 docs/social-publisher.md             - social publisher: how it works and per-client Meta setup
 docs/linkedin.md                     - LinkedIn posting, statistics and ads: LinkedIn app setup and per-client connect
 docs/onboarding.md                   - new-client intake page, access by invite, and the agency's onboarding tools

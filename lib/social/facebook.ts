@@ -13,6 +13,8 @@ const pageTokens = new Map<string, string>();
 const cacheKey = (acct: SocialAccount) => `${acct.account_id}:${acct.access_token.slice(-16)}`;
 
 export async function pageToken(acct: SocialAccount): Promise<string> {
+  // Connected through the agency app: the stored token already is the Page token.
+  if (acct.token_kind === 'page') return acct.access_token;
   const cached = pageTokens.get(cacheKey(acct));
   if (cached) return cached;
   const r = await graph('GET', acct.account_id, acct.access_token, { fields: 'access_token,name' });
@@ -91,6 +93,10 @@ export async function deletePost(acct: SocialAccount, postId: string): Promise<v
 }
 
 export async function checkAccount(acct: SocialAccount) {
+  if (acct.token_kind === 'page') {
+    const r = await graph('GET', acct.account_id, acct.access_token, { fields: 'name' });
+    return { name: r.name as string, quota: { used: null, total: null } };
+  }
   const r = await graph('GET', acct.account_id, acct.access_token, { fields: 'name,access_token' });
   if (!r.access_token) throw new Error('Page found but no Page token: System User lacks full control of this Page');
   pageTokens.set(cacheKey(acct), r.access_token);

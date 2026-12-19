@@ -31,6 +31,8 @@ export interface SocialAccount {
   account_id: string;      // Instagram professional account id, or Facebook Page id
   label: string | null;
   access_token: string;    // System User token (never-expiring) with access to this asset. Null for LinkedIn.
+  token_kind?: 'system_user' | 'page'; // 'page': a Page token from the connect link (works for the linked Instagram account too)
+  meta_connection_id?: string | null;
   linkedin_connection_id?: string | null; // LinkedIn: whose sign-in posts for this Page/profile (linkedin_connections.id)
   active: boolean;
 }

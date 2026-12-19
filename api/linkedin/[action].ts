@@ -1,17 +1,21 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { baseUrl } from '../../lib/connector/oauth';
 import { finishConnect, startUrl } from '../../lib/linkedin/connect';
+import { handleMeta } from '../../lib/meta/http';
 
 /**
  * Browser side of "Connect LinkedIn" (one function for both steps; Vercel
  * Hobby allows 12 functions per deployment).
  *   GET /api/linkedin/start?state=...     -> redirect to LinkedIn sign-in
  *   GET /api/linkedin/callback?code&state -> save the sign-in, show what was found
+ * Also serves the Meta connect endpoints (/api/meta/* is rewritten to
+ * /api/linkedin/meta?step=...), see lib/meta/http.ts.
  */
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const str = (v: unknown) => (Array.isArray(v) ? String(v[0] ?? '') : v == null ? '' : String(v));
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (str(req.query.action) === 'meta') return handleMeta(req, res, str(req.query.step));
   if (req.method !== 'GET') return res.status(405).end();
   const action = str(req.query.action);
   const base = baseUrl(req);
