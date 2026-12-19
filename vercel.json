@@ -11,12 +11,22 @@
     },
     "api/webhooks/whatsapp.ts": {
       "maxDuration": 60
+    },
+    "api/review.ts": {
+      "maxDuration": 60
+    },
+    "api/review-media.ts": {
+      "maxDuration": 30
     }
   },
   "rewrites": [
     {
       "source": "/intake/:t",
       "destination": "/api/intake?t=:t"
+    },
+    {
+      "source": "/review/:t",
+      "destination": "/api/review?t=:t"
     },
     {
       "source": "/api/webhooks/meta",

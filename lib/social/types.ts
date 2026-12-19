@@ -4,7 +4,7 @@ export type Platform = 'instagram' | 'facebook' | 'linkedin';
  * image    - one picture (IG feed post / FB photo post)
  * carousel - 2-10 pictures (IG carousel / FB multi-photo post)
  * story    - one picture or video as a Story
- * reel     - one video as a Reel (Instagram only for now)
+ * reel     - one video as a Reel (Instagram Reel / Facebook Page Reel)
  * text     - Facebook or LinkedIn: a text or link post
  * (LinkedIn takes text, image and carousel; a carousel is a multi-image post.)
  * existing - a post we did not create, only here so it can be deleted
@@ -12,6 +12,7 @@ export type Platform = 'instagram' | 'facebook' | 'linkedin';
 export type PostKind = 'image' | 'carousel' | 'story' | 'reel' | 'text' | 'existing';
 
 export type PostStatus =
+  | 'draft'            // from a weekly plan, waiting for the owner's approval on the approval page; never published
   | 'scheduled'        // waiting for scheduled_at
   | 'processing'       // Instagram container created, waiting for Meta to finish it
   | 'publishing'       // claimed by a run right now
@@ -44,7 +45,11 @@ export interface SocialPost {
   media_paths?: string[] | null; // instead of media_urls: approved pictures, Nextcloud paths or "drive:<file id>"
   media_etags?: string[] | null; // each media_paths file's version when approved (Nextcloud ETag, Drive MD5)
   staged_paths?: string[] | null; // private bucket copies made for this post; removed once it is done
-  video_url: string | null;
+  video_url: string | null;       // public HTTPS video link (older way)
+  video_path?: string | null;     // instead of video_url: an approved Drive video, "drive:<file id>"
+  video_etag?: string | null;     // that video's Drive MD5 when approved
+  plan_id?: string | null;        // social_plans.id when the post came from a weekly plan
+  plan_key?: string | null;       // the post's key in that plan (one key covers every platform)
   link: string | null;
   scheduled_at: string;
   status: PostStatus;

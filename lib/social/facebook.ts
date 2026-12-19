@@ -1,4 +1,5 @@
-import { graph } from './graph';
+import { graph, GraphError, GRAPH_VERSION } from './graph';
+import { ruploadVideo, type VideoBytes } from './video';
 import type { SocialAccount, SocialPost } from './types';
 
 /**
@@ -29,11 +30,27 @@ async function unpublishedPhoto(page: string, token: string, url: string): Promi
 }
 
 /**
+ * Reels and video stories: start an upload session, send the video (bytes from
+ * Drive, or a public link), then finish. Only the finish call publishes.
+ */
+async function videoUpload(page: string, token: string, edge: 'video_reels' | 'video_stories', post: SocialPost, video: VideoBytes | null, uploadTimeoutMs: number): Promise<string> {
+  if (!video && !post.video_url) throw new GraphError(`${post.kind} needs a Drive video or a video_url`, 400);
+  const start = await graph('POST', `${page}/${edge}`, token, { upload_phase: 'start' });
+  const videoId = String(start.video_id ?? '');
+  if (!videoId) throw new GraphError(`Facebook gave no video id for the ${post.kind}`, 400);
+  const uploadUrl = typeof start.upload_url === 'string' && /^https:\/\/rupload\.facebook\.com\//.test(start.upload_url)
+    ? start.upload_url
+    : `https://rupload.facebook.com/video-upload/${GRAPH_VERSION}/${videoId}`;
+  await ruploadVideo(uploadUrl, token, video ? { bytes: video.bytes } : { fileUrl: post.video_url! }, uploadTimeoutMs);
+  return videoId;
+}
+
+/**
  * Every call in here except the last one creates nothing public, so a
  * failure before the final call is safe to retry. The final call is the one
  * that publishes.
  */
-export async function publish(acct: SocialAccount, post: SocialPost): Promise<{ id: string; permalink: string | null }> {
+export async function publish(acct: SocialAccount, post: SocialPost, video: VideoBytes | null = null, uploadTimeoutMs = 25_000): Promise<{ id: string; permalink: string | null }> {
   const page = acct.account_id;
   const token = await pageToken(acct);
   const media = post.media_urls ?? [];
@@ -64,12 +81,25 @@ export async function publish(acct: SocialAccount, post: SocialPost): Promise<{ 
       break;
     }
     case 'story': {
-      if (post.video_url) throw new Error('Facebook video stories are not supported yet; post this one by hand');
+      if (video || post.video_url) {
+        const videoId = await videoUpload(page, token, 'video_stories', post, video, uploadTimeoutMs);
+        const r = await graph('POST', `${page}/video_stories`, token, { video_id: videoId, upload_phase: 'finish' }, 45_000);
+        if (r.success === false) throw new GraphError('Facebook did not accept the video story', 400);
+        postId = r.post_id ?? videoId;
+        break;
+      }
       if (!media[0]) throw new Error('story needs a media_url');
       const photoId = await unpublishedPhoto(page, token, media[0]);
       const r = await graph('POST', `${page}/photo_stories`, token, { photo_id: photoId }, 45_000);
       postId = r.post_id ?? r.id;
       break;
+    }
+    case 'reel': {
+      const videoId = await videoUpload(page, token, 'video_reels', post, video, uploadTimeoutMs);
+      const r = await graph('POST', `${page}/video_reels`, token, { video_id: videoId, upload_phase: 'finish', video_state: 'PUBLISHED', description: message }, 45_000);
+      if (r.success === false) throw new GraphError('Facebook did not accept the reel', 400);
+      // Meta publishes the reel once it has processed the video; its id is the video id.
+      return { id: String(r.post_id ?? videoId), permalink: `https://www.facebook.com/reel/${videoId}` };
     }
     default:
       throw new Error(`Facebook publishing of "${post.kind}" is not supported yet; post this one by hand`);

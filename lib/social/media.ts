@@ -25,6 +25,9 @@ export const MEDIA_BUCKET = 'social-media';
 const SIGNED_URL_SECONDS = 60 * 60;
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 export const IMAGE_TYPES = ['image/jpeg', 'image/png'];
+/** Reels and video stories from Drive. Meta's own limits are higher; 50 MB keeps a posting run inside its time budget. */
+export const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+export const VIDEO_TYPES = ['video/mp4', 'video/quicktime'];
 
 /** Something went wrong with a picture. status < 500 means retrying won't help. */
 export class MediaError extends Error {
@@ -148,6 +151,20 @@ export async function stageMedia(slug: string, postId: string, paths: string[], 
     urls.push(signed.data.signedUrl);
   }
   return { urls, staged };
+}
+
+/**
+ * Fallback for an Instagram video when Meta refuses a direct upload: puts the
+ * approved video bytes in the private bucket and returns a one-hour link.
+ */
+export async function stageVideo(postId: string, bytes: ArrayBuffer, type: string): Promise<{ url: string; staged: string }> {
+  const store = getSupabase().storage.from(MEDIA_BUCKET);
+  const object = `${postId}/video.${type === 'video/quicktime' ? 'mov' : 'mp4'}`;
+  const up = await store.upload(object, bytes, { contentType: type, upsert: true });
+  if (up.error) throw new MediaError(`storage upload: ${up.error.message}`, 503);
+  const signed = await store.createSignedUrl(object, SIGNED_URL_SECONDS);
+  if (signed.error || !signed.data?.signedUrl) throw new MediaError(`storage signed link: ${signed.error?.message ?? 'none returned'}`, 503);
+  return { url: signed.data.signedUrl, staged: object };
 }
 
 /** Removes a post's copies from the bucket. Best effort: a leftover is swept later. */

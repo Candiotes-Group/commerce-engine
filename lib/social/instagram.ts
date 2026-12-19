@@ -1,4 +1,5 @@
-import { graph, sleep, GraphError } from './graph';
+import { graph, sleep, GraphError, GRAPH_VERSION } from './graph';
+import { ruploadVideo, type VideoBytes } from './video';
 import type { SocialAccount, SocialPost } from './types';
 
 /**
@@ -6,11 +7,39 @@ import type { SocialAccount, SocialPost } from './types';
  * Meta has fetched and processed the media (status_code FINISHED), then
  * publish it. Videos can take minutes, longer than one serverless call, so
  * the container id is saved and a later run carries on from there.
+ *
+ * A reel or video story whose video is in Drive is sent as bytes through a
+ * resumable upload session, so no public link is needed. If Meta refuses that
+ * kind of upload for this account, fallbackUrl (a one-hour private link) is
+ * used instead.
  */
+
+export interface VideoSource { video: VideoBytes; fallbackUrl: () => Promise<string>; uploadTimeoutMs: number }
+
+async function videoContainer(acct: SocialAccount, params: Record<string, string | boolean | undefined>, src: VideoSource): Promise<string> {
+  const ig = acct.account_id;
+  const t = acct.access_token;
+  let session: { id: string; uri?: string };
+  try {
+    session = await graph('POST', `${ig}/media`, t, { ...params, upload_type: 'resumable' });
+  } catch (err) {
+    if (err instanceof GraphError && err.status >= 400 && err.status < 500) {
+      const url = await src.fallbackUrl();
+      const r = await graph('POST', `${ig}/media`, t, { ...params, video_url: url });
+      return r.id;
+    }
+    throw err;
+  }
+  const uploadUrl = session.uri && /^https:\/\/rupload\.facebook\.com\//.test(session.uri)
+    ? session.uri
+    : `https://rupload.facebook.com/ig-api-upload/${GRAPH_VERSION}/${session.id}`;
+  await ruploadVideo(uploadUrl, t, { bytes: src.video.bytes }, src.uploadTimeoutMs);
+  return session.id;
+}
 
 const isVideo = (url: string) => /\.(mp4|mov)(\?|$)/i.test(url);
 
-export async function createContainer(acct: SocialAccount, post: SocialPost): Promise<string> {
+export async function createContainer(acct: SocialAccount, post: SocialPost, videoSrc: VideoSource | null = null): Promise<string> {
   const ig = acct.account_id;
   const t = acct.access_token;
   const media = post.media_urls ?? [];
@@ -41,6 +70,7 @@ export async function createContainer(acct: SocialAccount, post: SocialPost): Pr
       return r.id;
     }
     case 'story': {
+      if (videoSrc) return videoContainer(acct, { media_type: 'STORIES' }, videoSrc);
       const url = post.video_url ?? media[0];
       if (!url) throw new Error('story needs a media_url or video_url');
       const r = await graph('POST', `${ig}/media`, t, isVideo(url) || post.video_url
@@ -49,7 +79,8 @@ export async function createContainer(acct: SocialAccount, post: SocialPost): Pr
       return r.id;
     }
     case 'reel': {
-      if (!post.video_url) throw new Error('reel needs a video_url');
+      if (videoSrc) return videoContainer(acct, { media_type: 'REELS', caption, share_to_feed: true }, videoSrc);
+      if (!post.video_url) throw new Error('reel needs a video_url or a Drive video');
       const r = await graph('POST', `${ig}/media`, t, {
         media_type: 'REELS',
         video_url: post.video_url,

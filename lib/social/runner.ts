@@ -3,7 +3,8 @@ import { GraphError, GraphUnknownOutcome } from './graph';
 import * as ig from './instagram';
 import * as fb from './facebook';
 import * as linkedin from '../linkedin/posts';
-import { MediaError, removeStaged, stageMedia } from './media';
+import { MediaError, removeStaged, stageMedia, stageVideo } from './media';
+import { loadPostVideo } from './video';
 import type { SocialAccount, SocialPost } from './types';
 
 /**
@@ -19,6 +20,7 @@ import type { SocialAccount, SocialPost } from './types';
 
 const BUDGET_MS = 50_000;     // stay under the 60s function limit
 const MAX_ATTEMPTS = 3;       // for failures that happened before anything went public
+const VIDEO_START_MS = 40_000; // a Drive video is only started with this much of the run left
 
 interface RunResult {
   id: string;
@@ -143,12 +145,17 @@ async function sweepStaged() {
 
 async function publishOnce(acct: SocialAccount, post: SocialPost, timeLeft: () => number) {
   const from = post.status; // 'scheduled' or 'processing'
+  // Downloading and sending a video takes a while; start one only with enough of the run left.
+  const sendsVideo = !!post.video_path && !(acct.platform === 'instagram' && post.container_id);
+  if (sendsVideo && timeLeft() < VIDEO_START_MS) return { outcome: 'waiting_for_next_run', detail: 'not enough time left in this run for a video' };
   if (!(await claim(post.id, from, 'publishing'))) return { outcome: 'skipped_claimed_elsewhere' };
+  const uploadTimeout = () => Math.max(10_000, timeLeft() - 12_000);
 
   if (acct.platform === 'facebook' || acct.platform === 'linkedin') {
     try {
       await prepareMedia(acct, post);
-      const r = acct.platform === 'facebook' ? await fb.publish(acct, post) : await linkedin.publish(acct, post);
+      const video = acct.platform === 'facebook' ? await loadPostVideo(acct, post, 20_000) : null;
+      const r = acct.platform === 'facebook' ? await fb.publish(acct, post, video, uploadTimeout()) : await linkedin.publish(acct, post);
       await save(post.id, { status: 'posted', external_id: r.id, permalink: r.permalink, posted_at: new Date().toISOString(), last_error: null });
       return { outcome: 'posted', detail: r.permalink ?? r.id };
     } catch (err) {
@@ -165,7 +172,19 @@ async function publishOnce(acct: SocialAccount, post: SocialPost, timeLeft: () =
   try {
     if (!containerId) {
       await prepareMedia(acct, post);
-      containerId = await ig.createContainer(acct, post);
+      const video = await loadPostVideo(acct, post, 20_000);
+      const videoSrc = video ? {
+        video,
+        uploadTimeoutMs: uploadTimeout(),
+        // Only if Meta refuses a direct upload: a one-hour private link instead.
+        fallbackUrl: async () => {
+          const { url, staged } = await stageVideo(post.id, video.bytes, video.type);
+          post.staged_paths = [...(post.staged_paths ?? []), staged];
+          await save(post.id, { staged_paths: post.staged_paths });
+          return url;
+        },
+      } : null;
+      containerId = await ig.createContainer(acct, post, videoSrc);
       await save(post.id, { container_id: containerId });
     }
     const wait = Math.max(0, Math.min(timeLeft() - 20_000, 25_000));

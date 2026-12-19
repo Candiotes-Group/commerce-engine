@@ -167,10 +167,80 @@ account (`lib/social/google-auth.ts`).
 Fallback: a JSON key instead of steps 1, 3, 4 and 5: put the whole key file in
 `GOOGLE_SERVICE_ACCOUNT_JSON`. It is used only when no `GCP_*` setting is set.
 
+## Videos from Google Drive
+
+Reels and video stories can use an MP4 or MOV (up to 50 MB) saved in the
+business's Drive posts folder, like pictures: `schedule_post` takes
+`drive_video_id`, and a weekly plan names the file in `"video"`. The video's
+MD5 is recorded when it is approved and checked again at post time.
+
+- **Instagram** reels and video stories: the app opens a resumable upload
+  session and sends the video's bytes to Meta's upload host, so no public link
+  is needed. If Meta refuses that kind of upload for the account, the app puts
+  the video in the private `social-media` bucket for one hour and gives Meta
+  that link instead.
+- **Facebook** Page reels (`/{page}/video_reels`) and video stories
+  (`/{page}/video_stories`): start, upload the bytes, finish. Only the finish
+  call publishes. Facebook reels are 3 to 90 seconds, 9:16; video stories at
+  most 60 seconds and a video can't be reused for a second story.
+- A posting run only starts a Drive video with 40 seconds of its minute left;
+  otherwise the post waits for the next run (5 minutes).
+
+## Weekly plans and the approval page
+
+The content workflow saves each week's pictures and videos into a folder
+inside the business's Drive posts folder (e.g. `week-2026-12-21`, with
+`images/` and `videos/` subfolders if wanted) and a `plan.json`:
+
+```json
+{
+  "version": 1,
+  "posts": [
+    { "key": "mon-reel", "when": "2026-12-21T18:00:00+02:00",
+      "platforms": ["instagram", "facebook"], "kind": "reel",
+      "caption": "...", "video": "led-mirror.mp4",
+      "note": "optional line for the person approving" },
+    { "key": "tue-carousel", "when": "2026-12-22T12:30:00+02:00",
+      "platforms": ["instagram", "facebook"], "kind": "carousel",
+      "caption": "...", "pictures": ["mirror-1.jpg", "mirror-2.jpg"] }
+  ]
+}
+```
+
+- Every 10 minutes (`social-import` cron, `/api/social/import`) the app reads
+  new or changed plans and makes one **draft** per post and platform. Drafts
+  are never published. Posts it can't use (missing file, PNG for Instagram,
+  bad time) are listed on the approval page with the reason.
+- The owner opens the **approval page** (`/review/<token>`), sees each post
+  with its pictures and video, and taps **Approve** (or **Approve all**) or
+  **Not this one**. Approving moves the post to `scheduled` with
+  `approval_ref` "Approval page (<label>) <time>". **Undo** works until
+  shortly before the post's time.
+- If a file changed in Drive after the page opened, approving refuses that
+  post once and shows the new version.
+- When a plan changes: unchanged posts keep their state; a changed post goes
+  back to draft (an earlier approval no longer counts); a removed post is
+  dropped (draft) or cancelled (approved). Posts already posting or posted
+  are never touched.
+
+Setup (once, after `supabase/social-review.sql` has run):
+
+```sql
+select social_new_review_link('belora', 'Belora');  -- returns the token once
+```
+
+The page is `https://<app address>/review/<token>`. Making a new link closes
+the business's earlier one. To close a link:
+`update social_review_links set revoked_at = now() where client_slug = 'belora';`
+
+Optional: `SOCIAL_TIMEZONE` (default `Africa/Johannesburg`) for the times
+shown on the page.
+
 ## Limits worth knowing
 
 - Instagram: 50-100 API posts per account per rolling 24 hours (Meta's
   docs give both); `social_accounts.quota_used` shows usage.
 - Images must be public HTTPS URLs, Nextcloud paths or Drive files (see above); Instagram takes JPEG only.
+- Facebook Pages: 30 API-published reels per rolling 24 hours.
 - Meta retires Graph API versions about two years after release. Bump
   `META_GRAPH_VERSION` when Meta's changelog says so.
